@@ -1,0 +1,41 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+import type { Member } from '../domain/types';
+import { NAME_LIMITS } from '../domain/ops';
+import { colorAt } from '../colors';
+import Modal from './Modal.vue';
+import PersonFigure from './PersonFigure.vue';
+
+defineProps<{ title: string; members: Member[]; me?: string; error?: string }>();
+const emit = defineEmits<{ pick: [id: string]; add: [name: string]; close: [] }>();
+const name = ref('');
+</script>
+
+<template>
+  <Modal :title="title" @close="emit('close')">
+    <p class="muted">Tap your name. Expenses you add will start with you as the payer.</p>
+    <ul>
+      <li v-for="(m, i) in members" :key="m.id">
+        <button type="button" :class="{ 'is-me': m.id === me }" :aria-pressed="m.id === me" @click="emit('pick', m.id)">
+          <PersonFigure :color="colorAt(m.slot ?? i)" :variant="m.slot ?? i" />
+          <span>{{ m.name }}</span>
+        </button>
+      </li>
+    </ul>
+    <form @submit.prevent="name.trim() && emit('add', name)">
+      <input v-model="name" class="field" :maxlength="NAME_LIMITS.member" aria-label="Your name, if it is not listed" placeholder="Not listed? Type your name" />
+      <button type="submit" class="btn">Add me</button>
+    </form>
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
+  </Modal>
+</template>
+
+<style scoped>
+ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin: 0; padding: 2px; overflow: auto; list-style: none; }
+li button { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding: 8px 4px; border: 1.3px solid var(--line-strong); border-radius: 10px; background: var(--field); font-weight: 700; }
+li button.is-me { border-color: var(--ink); background: var(--green); box-shadow: var(--pop-shadow); }
+li span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+li :deep(.figure) { width: 40px; height: 56px; }
+form { display: flex; gap: 6px; }
+form .btn { flex: none; }
+</style>

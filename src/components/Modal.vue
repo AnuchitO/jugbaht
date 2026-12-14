@@ -1,0 +1,27 @@
+<script setup lang="ts">
+import { onMounted, useTemplateRef } from 'vue';
+import { X } from '@lucide/vue';
+
+defineProps<{ title: string }>();
+const emit = defineEmits<{ close: [] }>();
+const dialog = useTemplateRef<HTMLDialogElement>('dialog');
+onMounted(() => dialog.value!.showModal());
+</script>
+
+<template>
+  <dialog ref="dialog" class="card" aria-labelledby="modal-title" @cancel.prevent="emit('close')">
+    <header>
+      <h2 id="modal-title">{{ title }}</h2>
+      <button type="button" class="icon-btn" aria-label="Close" @click="emit('close')"><X :size="16" /></button>
+    </header>
+    <slot />
+  </dialog>
+</template>
+
+<style scoped>
+dialog { width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 40px); padding: 16px; border: 1.5px solid var(--ink); color: var(--ink); background: var(--sheet); box-shadow: var(--pop-shadow); }
+dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+dialog::backdrop { background: #1d1b1899; }
+header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+h2 { font-size: 17px; font-weight: 800; overflow-wrap: anywhere; }
+</style>
