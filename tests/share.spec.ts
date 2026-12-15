@@ -30,7 +30,7 @@ describe('breakdown', () => {
 
   it('writes a message for the group, or for one person', async () => {
     const { store, ids } = await trip();
-    const all = summaryText(store.active()!);
+    const all = summaryText(store.active()!, undefined, true);
     expect(all).toContain('Person 2 pays Person 1 ฿300');
     expect(all).toContain('Person 1 gets ฿600');
     const one = summaryText(store.active()!, ids[1]);

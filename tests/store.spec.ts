@@ -132,6 +132,92 @@ describe('store', () => {
     expect(store.active()!.members.at(-1)!.name).toBe('Person 4');
   });
 
+  it('puts your name on the first person of every new trip', async () => {
+    const repo = await idbRepo('me');
+    const store = await createStore(repo);
+    store.addTrip('Pai', 2);
+    expect(store.active()!.members.map((m) => m.name)).toEqual(['Person 1', 'Person 2']);
+    expect(store.me()).toBe(store.active()!.members[0]!.id);
+    store.renameMember(store.me()!, 'Anu');
+    await store.flush();
+
+    const later = await createStore(await idbRepo('me'));
+    later.addTrip('Krabi', 3);
+    expect(later.active()!.members.map((m) => m.name)).toEqual(['Anu', 'Person 2', 'Person 3']);
+    expect(later.me()).toBe(later.active()!.members[0]!.id);
+  });
+
+  it('picks up your name from a trip where you already said who you are', async () => {
+    const repo = await idbRepo('known');
+    const store = await createStore(repo);
+    store.addTrip('Pai', 2);
+    store.renameMember(store.active()!.members[1]!.id, 'Ben');
+    store.setMe(store.state.activeId, store.active()!.members[1]!.id);
+    await store.flush();
+    await repo.setMeta('myName', '');
+
+    const later = await createStore(await idbRepo('known'));
+    later.addTrip('Krabi', 2);
+    expect(later.active()!.members[0]!.name).toBe('Ben');
+  });
+
+  it('does not take a name from playing with the sample trip', async () => {
+    const store = await open();
+    store.setMe('sample', store.active()!.members[0]!.id);
+    store.addTrip('Pai', 2);
+    expect(store.active()!.members[0]!.name).toBe('Person 1');
+  });
+
+  it('applies your new name to the trips where it was a temporary or your old one', async () => {
+    const store = await open();
+    store.addTrip('Pai', 2);
+    const pai = store.state.activeId;
+    store.addTrip('Krabi', 2);
+    const krabi = store.state.activeId;
+    store.renameMember(store.active()!.members[0]!.id, 'Boss');
+    store.addTrip('Nan', 2);
+    const nan = store.state.activeId;
+    store.renameMember(store.active()!.members[1]!.id, 'Anu');
+
+    const choices = store.renameChoices('Anu');
+    expect(choices.map((c) => [c.trip, c.usual, c.taken])).toEqual([
+      ['Pai', true, false],   // temporary name
+      ['Krabi', true, false], // your current name, "Boss"
+      ['Nan', false, true],   // someone else there is already Anu
+    ]);
+    expect(store.setProfile(' Anu ', [pai, krabi, nan])).toBe('');
+    expect(store.state.myName).toBe('Anu');
+    expect(store.state.trips.filter((t) => t.id !== 'sample').map((t) => t.members[0]!.name)).toEqual(['Anu', 'Anu', 'Boss']);
+  });
+
+  it('leaves a nickname someone else chose unticked', async () => {
+    const store = await open();
+    store.addTrip('Pai', 2);
+    store.renameMember(store.active()!.members[1]!.id, 'Captain');
+    store.setMe(store.state.activeId, store.active()!.members[1]!.id);
+    store.state.myName = 'Anu';
+    expect(store.renameChoices('Anu B')[0]).toMatchObject({ current: 'Captain', usual: false });
+  });
+
+  it('keeps a name set for one trip when your own name changes', async () => {
+    const store = await open();
+    store.setProfile('AnuchitO', []);
+    store.addTrip('Pai', 2);
+    store.addTrip('Krabi', 2);
+    expect(store.active()!.members[0]!.name).toBe('AnuchitO');
+    store.renameMember(store.active()!.members[0]!.id, 'Boss'); // only on Krabi
+    expect(store.state.myName).toBe('AnuchitO');
+    store.setProfile('Anu', []);
+    const names = store.state.trips.filter((t) => t.id !== 'sample').map((t) => t.members[0]!.name);
+    expect(names).toEqual(['Anu', 'Boss']);
+  });
+
+  it('refuses a name that is empty, temporary or too long', async () => {
+    const store = await open();
+    for (const name of ['  ', 'Person 3', 'x'.repeat(25)]) expect(store.setProfile(name, [])).not.toBe('');
+    expect(store.state.myName).toBe('');
+  });
+
   it('renames without changing who paid or owes', async () => {
     const store = await open();
     store.addTrip('Pai', 2);

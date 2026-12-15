@@ -13,6 +13,7 @@ export type Change =
   | { type: 'trip.restore' }
   | { type: 'member.add'; member: Member }
   | { type: 'member.rename'; memberId: string; name: string }
+  | { type: 'member.username'; memberId: string; username: string }
   | { type: 'member.remove'; memberId: string }
   | { type: 'expense.put'; expense: Expense }
   | { type: 'expense.delete'; expenseId: string }
@@ -35,8 +36,11 @@ export type Op = Change & {
 };
 
 export const NAME_LIMITS = { trip: 40, member: 24, title: 60 };
-/** The most one person can have in a split by shares, in hundredths. */
-export const MAX_SHARES = 100_000;
+/**
+ * The most one person can have in a split by shares, in hundredths. Higher
+ * would push amount times weight past exact integer arithmetic.
+ */
+export const MAX_SHARES = 900_000;
 
 type Deletable<T> = T & { deleted: boolean };
 export interface Draft {
@@ -66,7 +70,7 @@ function splitProblem(split: Split, people: string[], amount: number): string {
   const sum = values.reduce((a, b) => a + b, 0);
   if (split.mode === 'exact') return sum === amount ? '' : 'The amounts must add up to the total.';
   if (split.mode === 'percent') return sum === 10_000 ? '' : 'The percentages must add up to 100.';
-  return values.every((v) => v <= MAX_SHARES) ? '' : 'Keep shares to 1,000 or less.';
+  return values.every((v) => v <= MAX_SHARES) ? '' : 'Keep shares to 9,000 or less.';
 }
 
 /** Why this change cannot be applied, or an empty string when it can. */
@@ -86,6 +90,9 @@ export function problem(drafts: Drafts, tripId: string, change: Change): string 
     case 'member.rename':
       if (!trip.members.has(change.memberId)) return 'That person is not on the trip.';
       return text(change.name, NAME_LIMITS.member) ? '' : 'A person needs a name of up to 24 characters.';
+    case 'member.username':
+      if (!trip.members.has(change.memberId)) return 'That person is not on the trip.';
+      return text(change.username, NAME_LIMITS.member) ? '' : 'A username needs up to 24 characters.';
     case 'expense.put': {
       const e = change.expense;
       if (!e || !id(e.id) || !text(e.title, NAME_LIMITS.title)) return 'Say what the money was for.';
@@ -133,6 +140,7 @@ function apply(drafts: Drafts, op: Op) {
       }
       break;
     case 'member.rename': trip.members.get(op.memberId)!.name = op.name.trim(); break;
+    case 'member.username': trip.members.get(op.memberId)!.username = op.username.trim(); break;
     case 'member.remove': mark(trip.members, op.memberId, true); break;
     case 'expense.put': {
       // Editing something another device deleted does not bring it back.
@@ -154,7 +162,7 @@ function apply(drafts: Drafts, op: Op) {
 /** Server order first, then this device's unsent ops in the order they were made. */
 export function inOrder(a: Op, b: Op): number {
   if (a.seq !== undefined || b.seq !== undefined) return (a.seq ?? Infinity) - (b.seq ?? Infinity);
-  return a.clock - b.clock || a.id.localeCompare(b.id);
+  return a.clock - b.clock || a.at.localeCompare(b.at) || a.id.localeCompare(b.id);
 }
 
 export function replay(ops: Iterable<Op>): Drafts {
@@ -180,7 +188,7 @@ export function toTrips(drafts: Drafts): Trip[] {
     const members = everyone.filter((m) => !m.deleted || used.has(m.id)).map((m) => {
       const n = (seen.get(m.name.toLowerCase()) ?? 0) + 1;
       seen.set(m.name.toLowerCase(), n);
-      return { id: m.id, slot: m.slot, name: n > 1 ? `${m.name} (${n})` : m.name };
+      return { id: m.id, slot: m.slot, name: n > 1 ? `${m.name} (${n})` : m.name, ...(m.username ? { username: m.username } : {}) };
     });
     return { id: t.id, name: t.name, createdAt: t.createdAt, members, expenses, repayments };
   });

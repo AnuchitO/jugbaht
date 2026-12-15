@@ -1,6 +1,8 @@
 export interface Member {
   id: string;
   name: string;
+  /** The name this person goes by everywhere, shown next to the name they use on this trip. */
+  username?: string;
   /** Order of joining, removed people included. Keeps each person's colour and figure fixed. */
   slot?: number;
 }

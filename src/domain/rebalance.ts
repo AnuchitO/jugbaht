@@ -38,6 +38,31 @@ export function rebalance(values: Values, ids: string[], total: number, id: stri
   return out;
 }
 
+/**
+ * A value typed by hand. People not typed yet share what is left; anything
+ * typed earlier is left alone, even if the sum then no longer matches.
+ */
+export function fill(values: Values, ids: string[], total: number, id: string, next: number, touched: string[]): Values {
+  const out: Values = Object.fromEntries(ids.map((i) => [i, values[i] ?? 0]));
+  out[id] = Math.max(0, next);
+  const free = ids.filter((i) => i !== id && !touched.includes(i));
+  const rest = total - sumOf(out, ids.filter((i) => !free.includes(i)));
+  for (const [other, value] of splitShares(Math.max(0, rest), free)) out[other] = value;
+  return out;
+}
+
+/**
+ * The total changed (or someone was ticked). Typed values stay exactly as typed;
+ * people not typed yet share what is left. The sum may then differ, and the form says so.
+ */
+export function refit(values: Values, ids: string[], total: number, touched: string[]): Values {
+  const typed = ids.filter((id) => touched.includes(id));
+  const free = ids.filter((id) => !touched.includes(id));
+  const out: Values = Object.fromEntries(typed.map((id) => [id, values[id] ?? 0]));
+  for (const [id, value] of splitShares(Math.max(0, total - sumOf(out, typed)), free)) out[id] = value;
+  return out;
+}
+
 /** Make the values add up again after the total or the people change. */
 export function fit(values: Values, ids: string[], total: number, touched: string[]): Values {
   if (!ids.length) return {};

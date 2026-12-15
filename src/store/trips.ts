@@ -19,6 +19,41 @@ interface Options {
   onSaved?: () => void;
 }
 
+export interface Conflict { expenseId: string; mine: Expense | null; theirs: Expense | null }
+export interface JoinReport {
+  added: number; changed: number; removed: number; payments: number; people: number; renamed: number;
+  conflicts: Conflict[];
+}
+
+const expenseOf = (op: Op) =>
+  (op.type === 'expense.put' ? op.expense.id : op.type === 'expense.delete' || op.type === 'expense.restore' ? op.expenseId : '');
+
+function versionOf(draft: ReturnType<Drafts['get']>, expenseId: string): Expense | null {
+  const found = draft?.expenses.get(expenseId);
+  if (!found || found.deleted) return null;
+  const { deleted: _, ...expense } = found;
+  return expense;
+}
+
+const fingerprint = (e: Expense) => JSON.stringify([
+  e.title, e.amount, e.paidBy, [...e.splitBetween].sort(), e.split?.mode,
+  e.split && Object.entries(e.split.values).sort(),
+]);
+const sameExpense = (a: Expense | null, b: Expense | null) => (a && b ? fingerprint(a) === fingerprint(b) : a === b);
+
+function difference(before: Trip | undefined, after: Trip) {
+  const old = new Map(before?.expenses.map((e) => [e.id, e]));
+  const now = new Set(after.expenses.map((e) => e.id));
+  return {
+    added: after.expenses.filter((e) => !old.has(e.id)).length,
+    changed: after.expenses.filter((e) => old.has(e.id) && !sameExpense(e, old.get(e.id)!)).length,
+    removed: [...old.keys()].filter((id) => !now.has(id)).length,
+    payments: after.repayments.filter((r) => !before?.repayments.some((o) => o.id === r.id)).length,
+    people: after.members.filter((m) => !before?.members.some((o) => o.id === m.id)).length,
+    renamed: after.members.filter((m) => before?.members.some((o) => o.id === m.id && o.name !== m.name)).length,
+  };
+}
+
 export async function createStore(repo: Repo, options: Options = {}) {
   const log = new Map((await repo.ops()).map((op) => [op.id, op]));
   let deviceId = await repo.getMeta<string>('deviceId');
@@ -33,8 +68,17 @@ export async function createStore(repo: Repo, options: Options = {}) {
     saveFailed: false,
     /** Which member is using this device, per trip. Never synced. */
     me: {} as Record<string, string>,
+    /** What this device's owner last called themselves. Fills in the next new trip. */
+    myName: '',
+    /** Names only this device sees, by "tripId:memberId". Never synced. */
+    nicknames: {} as Record<string, string>,
+    /** For trips that have been shared: the clock of the newest change already sent. */
+    sent: {} as Record<string, number>,
   });
   state.me = (await repo.getMeta<Record<string, string>>('me')) ?? {};
+  state.myName = (await repo.getMeta<string>('myName')) ?? '';
+  state.sent = (await repo.getMeta<Record<string, number>>('sent')) ?? {};
+  state.nicknames = (await repo.getMeta<Record<string, string>>('nicknames')) ?? {};
 
   const isSample = (tripId: string) => drafts.get(tripId)?.sample ?? false;
   const pending = () => [...log.values()]
@@ -60,7 +104,10 @@ export async function createStore(repo: Repo, options: Options = {}) {
   }
 
   function makeOp(tripId: string, change: Change, opId = uid()): Op {
-    const clock = 1 + [...log.values()].reduce((max, o) => Math.max(max, o.clock), 0);
+    // Counted within the trip, so changes elsewhere on a device cannot win an edit.
+    // A new trip counts from everything here, which keeps trips in the order made.
+    const all = change.type === 'trip.create';
+    const clock = 1 + [...log.values()].reduce((max, o) => (all || o.tripId === tripId ? Math.max(max, o.clock) : max), 0);
     return { ...change, id: opId, tripId, deviceId: deviceId!, clock, at: new Date().toISOString() };
   }
 
@@ -88,6 +135,15 @@ export async function createStore(repo: Repo, options: Options = {}) {
     await repo.setMeta('seeded', true);
   }
   refresh();
+  // Saved trips may already say who you are even if no name was stored.
+  if (!state.myName) {
+    state.myName = Object.entries(state.me)
+      .filter(([tripId]) => !isSample(tripId))
+      .map(([tripId, memberId]) => state.trips.find((t) => t.id === tripId)?.members.find((m) => m.id === memberId)?.name)
+      .find((name) => name && !isPlaceholder(name)) ?? '';
+  }
+  // Trips from before usernames existed get yours the first time they are opened.
+  for (const t of state.trips) shareUsername(t.id);
 
   const active = () => state.trips.find((t) => t.id === state.activeId);
 
@@ -128,14 +184,109 @@ export async function createStore(repo: Repo, options: Options = {}) {
       ? `${clean} is already on this trip.` : '';
   }
 
-  function setMe(tripId: string, memberId: string) {
-    state.me[tripId] = memberId;
-    const copy = { ...state.me };
-    save(() => repo.setMeta('me', copy));
+  const nameOfMember = (tripId: string, memberId: string) =>
+    state.trips.find((t) => t.id === tripId)?.members.find((m) => m.id === memberId)?.name;
+
+  /** Change one trip's entry without overwriting what another tab saved. */
+  function saveEntry(key: 'me' | 'sent' | 'nicknames', tripId: string, value: string | number) {
+    save(async () => {
+      const stored = await repo.getMeta<Record<string, string | number>>(key);
+      await repo.setMeta(key, { ...stored, [tripId]: value });
+    }).then(() => options.onSaved?.());
   }
+
+  function rememberName(tripId: string, name: string | undefined) {
+    // Temporary names and the made-up people of the sample trip are not yours.
+    // Your name on one trip never replaces the name you set for yourself.
+    if (!name || isPlaceholder(name) || isSample(tripId) || state.myName) return;
+    state.myName = name;
+    save(() => repo.setMeta('myName', name));
+  }
+
+  function setMe(tripId: string, memberId: string) {
+    rememberName(tripId, nameOfMember(tripId, memberId));
+    state.me[tripId] = memberId;
+    saveEntry('me', tripId, memberId);
+    shareUsername(tripId);
+  }
+
+  /** Your username goes with you into every trip, next to whatever name you use there. */
+  function shareUsername(tripId: string) {
+    const trip = state.trips.find((t) => t.id === tripId);
+    const mine = trip?.members.find((m) => m.id === state.me[tripId]);
+    if (!trip || !mine || !state.myName || isSample(tripId) || mine.username === state.myName) return;
+    commit(tripId, { type: 'member.username', memberId: mine.id, username: state.myName });
+  }
+
+  /** A name only you see for someone, shown instead of the name they chose. */
+  function setNickname(tripId: string, memberId: string, nickname: string) {
+    const key = `${tripId}:${memberId}`;
+    const clean = nickname.trim().slice(0, NAME_LIMITS.member);
+    if (clean) state.nicknames[key] = clean; else delete state.nicknames[key];
+    save(async () => {
+      const stored = { ...(await repo.getMeta<Record<string, string>>('nicknames')) };
+      if (clean) stored[key] = clean; else delete stored[key];
+      await repo.setMeta('nicknames', stored);
+    }).then(() => options.onSaved?.());
+  }
+  const nicknameOf = (tripId: string, memberId: string) => state.nicknames[`${tripId}:${memberId}`] ?? '';
+
+  /** Another tab may have changed who you are. */
+  async function reloadSettings() {
+    Object.assign(state.me, await repo.getMeta<Record<string, string>>('me'));
+    Object.assign(state.sent, await repo.getMeta<Record<string, number>>('sent'));
+    state.myName = (await repo.getMeta<string>('myName')) ?? state.myName;
+    state.nicknames = (await repo.getMeta<Record<string, string>>('nicknames')) ?? state.nicknames;
+  }
+
+  const lastClock = (tripId: string) =>
+    [...log.values()].reduce((max, o) => (o.tripId === tripId ? Math.max(max, o.clock) : max), 0);
+
+  /** A link with everything so far has been made or received. */
+  function markSent(tripId: string) {
+    state.sent[tripId] = lastClock(tripId);
+    saveEntry('sent', tripId, state.sent[tripId]!);
+  }
+
+  /** True when a shared trip has changes of yours that no link carries yet. */
+  const unsent = (tripId: string) => {
+    const last = state.sent[tripId];
+    return last !== undefined && state.trips.some((t) => t.id === tripId)
+      && [...log.values()].some((o) => o.tripId === tripId && o.deviceId === deviceId && o.clock > last);
+  };
 
   /** The member this device belongs to on the open trip, if they are still on it. */
   const me = () => active()?.members.find((m) => m.id === state.me[state.activeId])?.id;
+
+  /** Trips where a new name for yourself could be applied. */
+  function renameChoices(name: string) {
+    const clean = name.trim();
+    return state.trips.flatMap((trip) => {
+      if (isSample(trip.id)) return [];
+      const mine = trip.members.find((m) => m.id === state.me[trip.id]);
+      if (!mine || mine.name === clean) return [];
+      const taken = trip.members.some((m) => m.id !== mine.id && m.name.toLowerCase() === clean.toLowerCase());
+      // A nickname someone else gave you is theirs to keep unless you say so.
+      const usual = !taken && (isPlaceholder(mine.name) || mine.name === state.myName);
+      return [{ tripId: trip.id, trip: trip.name, memberId: mine.id, current: mine.name, taken, usual }];
+    });
+  }
+
+  /** Set what you are called, renaming you on the chosen trips. Returns an error or ''. */
+  function setProfile(name: string, tripIds: string[]): string {
+    const clean = name.trim();
+    if (!clean) return 'Type your name.';
+    if (clean.length > NAME_LIMITS.member) return 'Keep names to 24 characters.';
+    if (isPlaceholder(clean)) return 'Type your own name, not a temporary one.';
+    // Every trip where you still use your usual name follows it. A name you set for one trip stays.
+    for (const c of renameChoices(clean)) {
+      if (!c.taken && (c.usual || tripIds.includes(c.tripId))) commit(c.tripId, { type: 'member.rename', memberId: c.memberId, name: clean });
+    }
+    state.myName = clean;
+    save(() => repo.setMeta('myName', clean)).then(() => options.onSaved?.());
+    for (const t of state.trips) shareUsername(t.id);
+    return '';
+  }
 
   /** A trip's history, for an invite link. The sample trip cannot be shared. */
   const invitable = (tripId: string) => (isSample(tripId) ? null : [...log.values()]
@@ -143,13 +294,54 @@ export async function createStore(repo: Repo, options: Options = {}) {
     .sort(inOrder)
     .map(({ seq: _, ...op }) => op as Op));
 
-  /** Take in the ops from an invite link and open that trip. */
-  async function join(tripId: string, ops: Op[]) {
+  /** Take in the ops from an invite link, open that trip and say what changed. */
+  async function join(tripId: string, ops: Op[]): Promise<JoinReport> {
     // Ops already here are left alone, so opening a link twice changes nothing.
     // Plain copies: a reactive proxy cannot be written to IndexedDB.
-    await merge(ops.filter((op) => !log.has(op.id)).map((op) => JSON.parse(JSON.stringify(op)) as Op));
+    const fresh = ops.filter((op) => !log.has(op.id)).map((op) => JSON.parse(JSON.stringify(op)) as Op);
+
+    // Changed on both sides: ops here that the link lacks, and ops in the link that are new here.
+    const inLink = new Set(ops.map((op) => op.id));
+    const localOnly = [...log.values()].filter((op) => op.tripId === tripId && !inLink.has(op.id));
+    const touched = (list: Op[]) => new Set(list.flatMap((op) => (expenseOf(op) ? [expenseOf(op)!] : [])));
+    const both = [...touched(fresh)].filter((id) => touched(localOnly).has(id));
+    const theirs = replay(ops).get(tripId);
+    const conflicts: Conflict[] = both.flatMap((expenseId) => {
+      const mine = versionOf(drafts.get(tripId), expenseId);
+      const other = versionOf(theirs, expenseId);
+      return sameExpense(mine, other) ? [] : [{ expenseId, mine, theirs: other }];
+    });
+
+    const before = state.trips.find((t) => t.id === tripId);
+    await merge(fresh);
     if (!state.trips.some((t) => t.id === tripId)) commit(tripId, { type: 'trip.restore' });
     select(tripId);
+    const after = state.trips.find((t) => t.id === tripId)!;
+    // What the sender has seen counts as sent; anything only here does not.
+    const onlyMine = localOnly.filter((op) => op.deviceId === deviceId);
+    state.sent[tripId] = onlyMine.length ? Math.min(...onlyMine.map((op) => op.clock)) - 1 : lastClock(tripId);
+    saveEntry('sent', tripId, state.sent[tripId]!);
+    return { ...difference(before, after), conflicts };
+  }
+
+  /** Settle a conflict: keep this version, or null to keep it deleted. */
+  function resolve(tripId: string, version: Expense | null, expenseId: string) {
+    if (!version) {
+      commit(tripId, { type: 'expense.delete', expenseId });
+      return;
+    }
+    commit(tripId, { type: 'expense.restore', expenseId });
+    commit(tripId, { type: 'expense.put', expense: JSON.parse(JSON.stringify(version)) as Expense });
+  }
+
+  /** Add someone to earlier expenses. Only equal splits: uneven ones need a person to decide. */
+  function include(memberId: string, expenseIds: string[]) {
+    const trip = active();
+    for (const e of trip?.expenses ?? []) {
+      if (!expenseIds.includes(e.id) || e.split || e.splitBetween.includes(memberId)) continue;
+      const expense = JSON.parse(JSON.stringify({ ...e, splitBetween: [...e.splitBetween, memberId] })) as Expense;
+      commit(trip!.id, { type: 'expense.put', expense });
+    }
   }
 
   return {
@@ -157,6 +349,14 @@ export async function createStore(repo: Repo, options: Options = {}) {
     repo,
     me,
     setMe,
+    setNickname,
+    nicknameOf,
+    renameChoices,
+    setProfile,
+    markSent,
+    unsent,
+    resolve,
+    include,
     invitable,
     join,
     deviceId,
@@ -164,18 +364,26 @@ export async function createStore(repo: Repo, options: Options = {}) {
     select,
     merge,
     pending,
-    reload: async () => merge(await repo.ops()),
+    reload: async () => {
+      await merge(await repo.ops());
+      await reloadSettings();
+    },
     flush: () => writes,
 
-    /** `people` creates that many members with temporary names. */
+    /**
+     * `people` counts you: the first member is this device's owner, under the
+     * name you last used. Everyone else gets a temporary one.
+     */
     addTrip(name: string, people = 0) {
       const id = uid();
       const why = commit(id, { type: 'trip.create', name: name.trim() });
       if (why) return why;
       select(id);
-      for (let n = 1; n <= Math.min(people, MAX_NEW_PEOPLE); n++) {
-        commit(id, { type: 'member.add', member: { id: uid(), name: `Person ${n}` } });
-      }
+      const ids = Array.from({ length: Math.min(people, MAX_NEW_PEOPLE) }, uid);
+      ids.forEach((memberId, i) => {
+        commit(id, { type: 'member.add', member: { id: memberId, name: (!i && state.myName) || `Person ${i + 1}` } });
+      });
+      if (ids[0]) setMe(id, ids[0]);
       return '';
     },
 
@@ -207,7 +415,9 @@ export async function createStore(repo: Repo, options: Options = {}) {
       const old = trip?.members.find((m) => m.id === id);
       // Leaving the field empty or untouched keeps the old name.
       if (!trip || !old || !clean || clean === old.name) return '';
-      return nameProblem(trip, clean, id) || commit(trip.id, { type: 'member.rename', memberId: id, name: clean });
+      const why = nameProblem(trip, clean, id) || commit(trip.id, { type: 'member.rename', memberId: id, name: clean });
+      if (!why && state.me[trip.id] === id) rememberName(trip.id, clean);
+      return why;
     },
 
     removeMember(id: string): string {
