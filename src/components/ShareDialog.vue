@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { Copy, Send } from '@lucide/vue';
 import Modal from './Modal.vue';
 
 /** Shows exactly what will be sent before it goes anywhere. */
-const props = defineProps<{ title: string; text: string; note?: string }>();
-const emit = defineEmits<{ close: []; done: [message: string] }>();
+const props = defineProps<{ title: string; text: string; detail?: string; note?: string }>();
+const emit = defineEmits<{ close: []; done: [message: string]; sent: [] }>();
+const full = ref(false);
+const body = computed(() => (full.value && props.detail ? props.detail : props.text));
 
 const canShare = typeof navigator.share === 'function';
 const failed = ref('');
 
 async function share() {
   try {
-    await navigator.share({ text: props.text });
+    await navigator.share({ text: body.value });
+    emit('sent');
     emit('close');
   } catch (e) {
     // Closing the share sheet is not a failure.
@@ -21,7 +24,8 @@ async function share() {
 }
 async function copy() {
   try {
-    await navigator.clipboard.writeText(props.text);
+    await navigator.clipboard.writeText(body.value);
+    emit('sent');
     emit('done', 'Copied');
   } catch {
     failed.value = 'Copying is blocked. Select the text above and copy it by hand.';
@@ -32,7 +36,8 @@ async function copy() {
 <template>
   <Modal :title="title" @close="emit('close')">
     <p v-if="note" class="muted">{{ note }}</p>
-    <textarea class="field" readonly rows="10" :value="text" aria-label="What will be sent" @focus="($event.target as HTMLTextAreaElement).select()" />
+    <label v-if="detail" class="detail"><input v-model="full" type="checkbox" />Include how each number adds up</label>
+    <textarea class="field" readonly rows="10" :value="body" aria-label="What will be sent" @focus="($event.target as HTMLTextAreaElement).select()" />
     <p v-if="failed" class="error" role="alert">{{ failed }}</p>
     <div class="actions">
       <button type="button" class="btn" :class="{ 'btn--pop': !canShare }" @click="copy"><Copy :size="15" aria-hidden="true" />Copy</button>
@@ -43,6 +48,7 @@ async function copy() {
 
 <style scoped>
 textarea { height: auto; min-height: 120px; padding: 10px; resize: vertical; font: 12px/1.5 var(--font); overflow-wrap: anywhere; }
+.detail { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
 .actions { display: flex; gap: 8px; }
 .actions .btn { flex: 1; }
 </style>

@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import { onMounted, useTemplateRef } from 'vue';
+import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
 import { X } from '@lucide/vue';
 
 defineProps<{ title: string }>();
 const emit = defineEmits<{ close: [] }>();
 const dialog = useTemplateRef<HTMLDialogElement>('dialog');
-onMounted(() => dialog.value!.showModal());
+let from: HTMLElement | null = null;
+onMounted(() => {
+  from = document.activeElement as HTMLElement | null;
+  dialog.value!.showModal();
+  dialog.value!.querySelector<HTMLElement>('[data-first]')?.focus();
+});
+onBeforeUnmount(() => {
+  dialog.value?.close();
+  if (from?.isConnected) from.focus();
+});
 </script>
 
 <template>
@@ -23,5 +32,5 @@ dialog { width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 40px);
 dialog[open] { display: flex; flex-direction: column; gap: 12px; }
 dialog::backdrop { background: #1d1b1899; }
 header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-h2 { font-size: 17px; font-weight: 800; overflow-wrap: anywhere; }
+h2 { font-size: 17px; font-weight: 800; overflow-wrap: break-word; }
 </style>

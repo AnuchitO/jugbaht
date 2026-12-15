@@ -5,6 +5,7 @@ import type { App } from '../store/boot';
 import { install, installPrompt, online } from '../pwa';
 
 const props = defineProps<{ app: App }>();
+defineEmits<{ explain: [text: string] }>();
 
 const view = computed(() => {
   const { state } = props.app.store;
@@ -29,15 +30,17 @@ const view = computed(() => {
     <button v-if="installPrompt" type="button" class="btn install" aria-label="Install app" @click="install">
       <Download :size="15" aria-hidden="true" /><span>Install</span>
     </button>
-    <p class="pill" :class="view.tone" :title="view.hint" role="status">
+    <button type="button" class="pill" :class="view.tone" :title="view.hint" :aria-label="`${view.text}. ${view.hint}`" @click="$emit('explain', view.hint)">
       <component :is="view.icon" :size="13" aria-hidden="true" /><span :class="{ routine: view.tone !== 'pill--orange' }">{{ view.text }}</span>
-    </p>
+    </button>
   </div>
 </template>
 
 <style scoped>
 .status { display: flex; align-items: center; gap: 10px; margin-left: auto; min-width: 0; }
 .install { min-height: 32px; height: 32px; padding: 0 10px; }
+.pill { min-height: 28px; }
+@media (pointer: coarse), (max-width: 800px) { .pill, .install { min-height: 44px; } }
 @media (max-width: 800px) {
   .install { width: 34px; padding: 0; }
   .install span { display: none; }

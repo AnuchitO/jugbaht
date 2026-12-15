@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useTemplateRef } from 'vue';
-import { formatBaht, parseAmount } from '../domain/money';
+import { amountProblem, formatBaht, parseAmount } from '../domain/money';
 import type { Member, Payment } from '../domain/types';
 
 const props = defineProps<{ members: Member[]; net: Map<string, number>; suggested?: Payment }>();
@@ -12,7 +12,10 @@ const amount = ref(props.suggested ? String(props.suggested.amount / 100) : '');
 const error = ref('');
 
 const input = useTemplateRef<HTMLInputElement>('input');
-onMounted(() => input.value?.select());
+onMounted(() => {
+  input.value?.select();
+  input.value?.closest('form')?.scrollIntoView({ block: 'nearest' });
+});
 
 const satang = computed(() => parseAmount(amount.value));
 const nameOf = (id: string) => props.members.find((m) => m.id === id)?.name ?? '';
@@ -28,7 +31,7 @@ const after = computed(() => {
 
 function submit() {
   if (from.value === to.value) error.value = 'Choose two different people.';
-  else if (!satang.value) error.value = 'Enter an amount above 0, with up to 2 decimals.';
+  else if (!satang.value) error.value = amountProblem(amount.value);
   else emit('save', { from: from.value, to: to.value, amount: satang.value });
 }
 </script>

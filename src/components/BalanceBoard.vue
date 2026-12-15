@@ -17,7 +17,7 @@ const rows = computed(() => {
     return { ...m, color: colorAt(m.slot ?? i), net, width: (Math.abs(net) / widest) * 50 };
   });
 });
-const lines = computed(() => (open.value ? breakdown(props.trip, open.value) : []));
+const lines = computed(() => (open.value ? breakdown(props.trip, open.value, props.me) : []));
 const signed = (v: number) => `${v > 0 ? '+' : ''}${formatBaht(v)}`;
 </script>
 

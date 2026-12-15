@@ -1,45 +1,102 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { Pencil, Trash2 } from '@lucide/vue';
+import { colorAt } from '../colors';
 import { formatBaht } from '../domain/money';
 import { expenseShares } from '../domain/settle';
-import type { Expense } from '../domain/types';
+import type { Expense, Member } from '../domain/types';
 
-defineProps<{ expenses: Expense[]; nameOf: (id: string) => string; memberCount: number }>();
+const props = defineProps<{ expenses: Expense[]; members: Member[]; me?: string }>();
 defineEmits<{ edit: [id: string]; remove: [id: string] }>();
+
+const index = computed(() => new Map(props.members.map((m, i) => [m.id, { name: m.name, color: colorAt(m.slot ?? i) }])));
+const nameOf = (id: string) => (id === props.me ? 'You' : index.value.get(id)?.name ?? '?');
+const colorOf = (id: string) => index.value.get(id)?.color ?? 'var(--line-strong)';
+const letter = (id: string) => [...(index.value.get(id)?.name ?? '?')][0];
+
+/** What this expense means for you: what you owe, or what you get back. */
+function yours(e: Expense): { text: string; tone: 'owe' | 'back' | 'none' } | undefined {
+  if (!props.me) return undefined;
+  const share = expenseShares(e).get(props.me) ?? 0;
+  if (e.paidBy === props.me) {
+    const back = e.amount - share;
+    return back > 0 ? { text: `You get back ${formatBaht(back)}`, tone: 'back' } : { text: 'Just yours', tone: 'none' };
+  }
+  return share > 0 ? { text: `You owe ${formatBaht(share)}`, tone: 'owe' } : { text: 'Not in this one', tone: 'none' };
+}
+
+function how(e: Expense) {
+  const n = e.splitBetween.length;
+  if (n === props.members.length && !e.split) return 'Everyone, evenly';
+  return `${e.split ? 'Uneven' : 'Even'}, ${n} ${n === 1 ? 'person' : 'people'}`;
+}
+
+const day = (iso: string) => {
+  const d = new Date(iso);
+  if (Number.isNaN(+d)) return '';
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((start(new Date()) - start(d)) / 86_400_000);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(days > 300 ? { year: 'numeric' } : {}) });
+};
+
+/** Newest first, with a heading for each day. */
+const groups = computed(() => {
+  const out: { day: string; items: Expense[] }[] = [];
+  for (const e of [...props.expenses].reverse()) {
+    const label = day(e.createdAt);
+    const last = out.at(-1);
+    if (last && last.day === label) last.items.push(e);
+    else out.push({ day: label, items: [e] });
+  }
+  return out;
+});
 </script>
 
 <template>
-  <p v-if="!expenses.length" class="empty muted">No expenses yet. Add the first one and the board fills in.</p>
-  <ul v-else>
-    <li v-for="e in [...expenses].reverse()" :key="e.id">
-      <div class="what">
-        <h3>{{ e.title }}</h3>
-        <p v-if="e.split" class="muted">
-          {{ nameOf(e.paidBy) }} paid. Shares:
-          {{ [...expenseShares(e)].map(([id, share]) => `${nameOf(id)} ${formatBaht(share)}`).join(', ') }}
-        </p>
-        <p v-else class="muted">
-          {{ nameOf(e.paidBy) }} paid, split
-          {{ e.splitBetween.length === memberCount ? 'by everyone' : `by ${e.splitBetween.map(nameOf).join(', ')}` }}
-        </p>
-      </div>
-      <strong>{{ formatBaht(e.amount) }}</strong>
-      <span class="tools">
-        <button type="button" class="icon-btn" :aria-label="`Edit ${e.title}`" @click="$emit('edit', e.id)"><Pencil :size="15" /></button>
-        <button type="button" class="icon-btn" :aria-label="`Delete ${e.title}`" @click="$emit('remove', e.id)"><Trash2 :size="15" /></button>
-      </span>
-    </li>
-  </ul>
+  <p v-if="!expenses.length" class="empty muted">No expenses yet. Add the first one to see who owes what.</p>
+  <div v-else class="list">
+    <section v-for="g in groups" :key="g.day">
+      <h3 v-if="g.day" class="day">{{ g.day }}</h3>
+      <ul>
+        <li v-for="e in g.items" :key="e.id">
+          <span class="payer" :style="{ background: colorOf(e.paidBy) }" aria-hidden="true">{{ letter(e.paidBy) }}</span>
+          <div class="main">
+            <div class="line">
+              <h4>{{ e.title }}</h4>
+              <strong>{{ formatBaht(e.amount) }}</strong>
+            </div>
+            <p class="meta muted">{{ nameOf(e.paidBy) }} paid · {{ how(e) }}</p>
+            <div class="line">
+              <span class="mine" :class="yours(e)?.tone">{{ yours(e)?.text }}</span>
+              <span class="tools">
+                <button type="button" class="icon-btn" :aria-label="`Edit ${e.title}`" @click="$emit('edit', e.id)"><Pencil :size="15" /></button>
+                <button type="button" class="icon-btn" :aria-label="`Delete ${e.title}`" @click="$emit('remove', e.id)"><Trash2 :size="15" /></button>
+              </span>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </section>
+  </div>
 </template>
 
 <style scoped>
 .empty { padding: 48px 24px; text-align: center; }
-ul { padding: 4px 16px; }
-li { display: flex; align-items: center; gap: 12px; padding: 11px 0; }
-li + li { border-top: 1px solid var(--line); }
-.what { flex: 1; min-width: 0; }
-h3 { font-size: 13.5px; overflow-wrap: anywhere; }
-.what p { font-size: 11.5px; }
-strong { font-size: 15px; font-variant-numeric: tabular-nums; }
-.tools { display: flex; gap: 2px; }
+.list { padding: 0 12px 8px; }
+.day { margin: 14px 4px 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+ul { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+li { display: flex; gap: 10px; padding: 10px 12px; border: 1.3px solid var(--line-strong); border-radius: 10px; background: var(--field); }
+.payer { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-top: 1px; border-radius: 50%; color: #fff; font-size: 14px; font-weight: 800; text-shadow: 0 1px 1px rgba(0,0,0,.35); }
+.main { flex: 1; min-width: 0; }
+.line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+h4 { min-width: 0; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+strong { flex: none; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.meta { margin: 1px 0 2px; font-size: 12px; }
+.mine { font-size: 12.5px; font-weight: 700; }
+.mine.owe { color: var(--bad); }
+.mine.back { color: var(--green-ink); }
+.mine.none { font-weight: 500; color: var(--muted); }
+.tools { display: flex; flex: none; gap: 2px; margin: -4px -6px -4px 0; }
 </style>

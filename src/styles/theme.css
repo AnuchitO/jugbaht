@@ -146,3 +146,9 @@ button:disabled { cursor: default; opacity: .45; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Fingers need bigger targets than a mouse pointer. */
+@media (pointer: coarse), (max-width: 800px) {
+  .btn, .icon-btn { min-height: 44px; }
+  .icon-btn { width: 44px; height: 44px; }
+}
