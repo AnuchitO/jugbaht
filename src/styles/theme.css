@@ -152,3 +152,14 @@ button:disabled { cursor: default; opacity: .45; }
   .btn, .icon-btn { min-height: 44px; }
   .icon-btn { width: 44px; height: 44px; }
 }
+
+/* Phones: no zoom-on-focus, no double-tap delay, room for notches and home bars. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+button, a, summary, label, select, input { touch-action: manipulation; }
+@media (pointer: coarse), (max-width: 800px) {
+  /* Anything under 16px makes iOS zoom the page when a field gets focus. */
+  input, select, textarea, .field { font-size: 16px; }
+  body { font-size: 14px; }
+  dialog { max-height: calc(100dvh - 24px - env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+  .field { height: 44px; }
+}
