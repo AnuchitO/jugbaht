@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import {
-  ChevronLeft, HandCoins, Link, Menu, Moon, Pencil, Plus, ReceiptText, Send, Sun, Trash2, UserRound, Users, X,
+  ChevronLeft, Ellipsis, HandCoins, Link, Menu, Moon, Pencil, Plus, ReceiptText, Send, Sun, Trash2, UserRound, UserRoundCog, X,
 } from '@lucide/vue';
 import { balances, settle } from './domain/settle';
 import { formatBaht } from './domain/money';
@@ -105,6 +105,7 @@ function onPop() {
   profile.value = false;
   deleting.value = false;
   creating.value = false;
+  more.value = false;
   screen.value = history.state?.screen === 'trip' ? 'trip' : 'home';
   sheet.value = !!history.state?.sheet;
   if (!sheet.value) editingId.value = undefined;
@@ -232,14 +233,32 @@ const meName = computed(() => (me.value ? nameOf(me.value) : ''));
 const openPerson = ref('');
 watch(() => store.state.activeId, () => { openPerson.value = ''; });
 
-/** Where you stand, said to you. */
-const mine = computed(() => {
-  if (!me.value) return undefined;
-  const value = net.value.get(me.value) ?? 0;
-  if (value > 0) return { text: `You get ${formatBaht(value)}`, tone: 'good' };
-  if (value < 0) return { text: `You owe ${formatBaht(-value)}`, tone: 'warn' };
-  return { text: 'You are all square', tone: 'good' };
+/** Where you stand, with names: the first thing anyone opens a trip to find out. */
+const standing = computed(() => {
+  if (!me.value || !trip.value?.expenses.length) return undefined;
+  const names = (ids: string[]) => ids.map(nameOf).join(', ');
+  const sum = (list: Payment[]) => list.reduce((n, p) => n + p.amount, 0);
+  const incoming = payments.value.filter((p) => p.to === me.value);
+  const outgoing = payments.value.filter((p) => p.from === me.value);
+  if (incoming.length) return {
+    tone: 'good', amount: formatBaht(sum(incoming)),
+    text: incoming.length === 1 ? `${nameOf(incoming[0]!.from)} owes you` : `${incoming.length} people owe you`,
+    detail: incoming.length > 1 ? names(incoming.map((p) => p.from)) : '',
+  };
+  if (outgoing.length) return {
+    tone: 'warn', amount: formatBaht(sum(outgoing)),
+    text: outgoing.length === 1 ? `You owe ${nameOf(outgoing[0]!.to)}` : `You owe ${outgoing.length} people`,
+    detail: outgoing.length > 1 ? names(outgoing.map((p) => p.to)) : '',
+  };
+  return { tone: 'good', amount: '', text: 'You’re all settled', detail: '' };
 });
+
+/** Everything you do to a trip now and then, out of the way of what you do all the time. */
+const more = ref(false);
+function pickMore(action: () => void) {
+  more.value = false;
+  action();
+}
 
 const creating = ref(false);
 /** The people sheet: 'new' straight after creating a trip. */
@@ -443,17 +462,11 @@ function renameMember(id: string, name: string) {
 </script>
 
 <template>
-  <div class="app" :class="`on-${screen}`" @keydown.esc="drawer = false; (sheet || editingId) && closeSheet()">
+  <div class="app" :class="`on-${screen}`" @keydown.esc="drawer = false; more = false; (sheet || editingId) && closeSheet()">
     <header class="top" :inert="blocked || undefined">
       <button type="button" class="icon-btn menu" aria-label="Show trips" :aria-expanded="drawer" @click="drawer = !drawer"><Menu :size="20" /></button>
-      <button type="button" class="icon-btn back" aria-label="Back to your trips" @click="goHome"><ChevronLeft :size="22" /></button>
       <p class="brand"><img src="/favicon.svg" alt="" width="28" height="28" />Jug<mark>Baht</mark></p>
-      <nav class="tabs" aria-label="Views">
-        <button
-          v-for="t in tabs" :key="t.id" type="button" :class="{ 'is-on': tab === t.id }"
-          :aria-current="tab === t.id ? 'page' : undefined" @click="tab = t.id"
-        ><component :is="t.icon" :size="16" aria-hidden="true" />{{ t.label }}</button>
-      </nav>
+      <span class="gap" />
       <AppStatus :app="app" @explain="notify" />
       <button type="button" class="btn you" :aria-label="store.state.myName ? `You: ${store.state.myName}` : 'Set your name'" @click="profile = true">
         <UserRound :size="16" aria-hidden="true" /><span>{{ store.state.myName || 'Set your name' }}</span>
@@ -472,21 +485,27 @@ function renameMember(id: string, name: string) {
       <main v-if="trip" class="main" :inert="blocked || undefined">
         <section class="card sheet">
           <div class="title">
+            <button type="button" class="icon-btn back" aria-label="Back to your trips" @click="goHome"><ChevronLeft :size="22" /></button>
             <form v-if="renaming" class="rename" @submit.prevent="rename">
               <input v-model="newName" class="field" maxlength="40" aria-label="Trip name" autofocus @keydown.esc="renaming = false" />
               <button type="submit" class="btn btn--pop">Save name</button>
             </form>
             <template v-else>
               <h1>{{ trip.name }}</h1>
-              <button type="button" class="icon-btn" aria-label="Rename trip" @click="startRename"><Pencil :size="15" /></button>
-              <button type="button" class="icon-btn" aria-label="Delete trip" @click="deleting = true"><Trash2 :size="15" /></button>
+              <div class="more">
+                <button type="button" class="icon-btn" aria-label="Trip options" aria-haspopup="true" :aria-expanded="more" @click="more = !more"><Ellipsis :size="22" /></button>
+                <template v-if="more">
+                  <div class="more-shade" @click="more = false" />
+                  <div class="more-list card">
+                    <button type="button" :disabled="!trip.expenses.length" @click="pickMore(() => shareSummary())"><Send :size="16" aria-hidden="true" /><span>Share the totals<small>A summary to paste in your chat</small></span></button>
+                    <button type="button" @click="pickMore(invite)"><Link :size="16" aria-hidden="true" /><span>Invite friends<small>A link so they can add expenses too</small></span></button>
+                    <button type="button" @click="pickMore(startRename)"><Pencil :size="16" aria-hidden="true" /><span>Rename trip</span></button>
+                    <button v-if="me" type="button" @click="pickMore(() => { choosing = true; })"><UserRoundCog :size="16" aria-hidden="true" /><span>I’m someone else</span></button>
+                    <button type="button" class="bad" @click="pickMore(() => { deleting = true; })"><Trash2 :size="16" aria-hidden="true" /><span>Delete trip</span></button>
+                  </div>
+                </template>
+              </div>
             </template>
-          </div>
-
-          <div class="pills">
-            <button v-if="!me && trip.members.length" type="button" class="pill pill--violet" @click="choosing = true">
-              <UserRound :size="13" aria-hidden="true" />Who are you?
-            </button>
           </div>
 
           <div class="crew">
@@ -497,17 +516,19 @@ function renameMember(id: string, name: string) {
               </span>
               <span class="who add"><Plus :size="14" aria-hidden="true" />Add</span>
             </button>
-            <button v-if="me" type="button" class="notme" @click="choosing = true">Not you?</button>
           </div>
 
-          <p class="standing">
-            <strong v-if="mine" :class="mine.tone">{{ mine.text }}</strong>
-            <span class="muted">Trip total {{ formatBaht(total) }}</span>
-          </p>
-
-          <div class="send">
-            <button type="button" class="btn" :disabled="!trip.expenses.length" @click="shareSummary()"><Send :size="14" aria-hidden="true" />Share summary</button>
-            <button type="button" class="btn" @click="invite"><Link :size="14" aria-hidden="true" />Send trip link</button>
+          <div class="standing">
+            <template v-if="standing">
+              <div class="said" :class="standing.tone">
+                <span>{{ standing.text }}</span>
+                <strong v-if="standing.amount">{{ standing.amount }}</strong>
+                <small v-if="standing.detail" class="muted">{{ standing.detail }}</small>
+              </div>
+              <button v-if="standing.amount && tab !== 'settle'" type="button" class="btn" @click="tab = 'settle'">Settle</button>
+            </template>
+            <button v-else-if="!me && trip.members.length" type="button" class="btn" @click="choosing = true"><UserRound :size="15" aria-hidden="true" />Who are you?</button>
+            <p class="muted total">Trip total {{ formatBaht(total) }}</p>
           </div>
 
           <p v-if="conflicts.length" class="unsent">
@@ -518,6 +539,13 @@ function renameMember(id: string, name: string) {
             <span>Your changes are only on this device.</span>
             <button type="button" class="btn" @click="invite">Send them</button>
           </p>
+
+          <nav class="tabs" aria-label="Views">
+            <button
+              v-for="t in tabs" :key="t.id" type="button" :class="{ 'is-on': tab === t.id }"
+              :aria-current="tab === t.id ? 'page' : undefined" @click="tab = t.id"
+            ><component :is="t.icon" :size="16" aria-hidden="true" />{{ t.label }}</button>
+          </nav>
 
           <div class="stage">
             <div v-if="tab === 'expenses' && trip.members.length < 2" class="blank">
@@ -550,9 +578,11 @@ function renameMember(id: string, name: string) {
         <ExpenseForm ref="form" :key="trip.id" :trip-id="trip.id" :me="me" :members="shown!.members" :editing="editing" :past="pastTitles" @save="save" @cancel="closeSheet" @remove="(id) => once(() => { removeExpense(id); closeSheet(); })" />
       </aside>
 
-      <button v-if="trip && trip.members.length > 1 && !sheet && tab === 'expenses'" type="button" class="btn btn--pop fab" @click="openSheet">
-        <Plus :size="18" :stroke-width="3" aria-hidden="true" />Expense
-      </button>
+      <div v-if="trip && trip.members.length > 1 && !sheet && tab === 'expenses'" class="fab">
+        <button type="button" class="btn btn--pop" @click="openSheet">
+          <Plus :size="18" :stroke-width="3" aria-hidden="true" />Add expense
+        </button>
+      </div>
     </div>
 
     <Modal v-if="creating" title="New trip" @close="creating = false">
@@ -606,13 +636,14 @@ function renameMember(id: string, name: string) {
 .top { display: flex; align-items: center; gap: 14px; flex: none; height: 62px; padding: 0 18px; border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 9px; margin: 0; width: 248px; font-size: 17px; font-weight: 800; }
 mark { margin-left: -9px; padding: 0 2px; color: inherit; background: linear-gradient(transparent 58%, var(--green-2) 58%); }
-.tabs { display: flex; gap: 12px; }
-.tabs button { display: inline-flex; align-items: center; gap: 9px; height: 34px; padding: 0 18px; border: 1.5px solid transparent; border-radius: 8px; background: none; color: var(--ink-2); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.gap { flex: 1; }
+.tabs { display: flex; gap: 6px; }
+.tabs button { display: inline-flex; flex: 1; justify-content: center; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px; border: 1.5px solid transparent; border-radius: 8px; background: none; color: var(--ink-2); font-size: 14px; font-weight: 600; white-space: nowrap; }
 .tabs button.is-on { border-color: var(--ink); background: var(--green); box-shadow: var(--pop-shadow); color: var(--ink); }
 .theme { width: 38px; padding: 0; flex: none; }
 .you { flex: none; max-width: 180px; }
 .you span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.menu, .back, .close, .fab { display: none; }
+.menu, .close, .fab, .title .back { display: none; }
 
 .body { display: grid; grid-template-columns: 280px minmax(0, 1fr) 360px; grid-template-rows: minmax(0, 1fr); gap: 12px; flex: 1; min-height: 0; }
 .sidebar { min-height: 0; }
@@ -622,28 +653,41 @@ mark { margin-left: -9px; padding: 0 2px; color: inherit; background: linear-gra
 
 .sheet { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; padding: 12px; background: var(--sheet); }
 .title { display: flex; align-items: center; gap: 4px; min-width: 0; padding-left: 4px; }
+.title h1 { flex: 1; }
+.more { position: relative; flex: none; }
+.more > .icon-btn { display: grid; place-items: center; width: 44px; height: 44px; }
+.more-shade { position: fixed; inset: 0; z-index: 34; }
+.more-list { position: absolute; top: calc(100% + 4px); right: 0; z-index: 35; display: flex; flex-direction: column; width: min(270px, calc(100vw - 48px)); padding: 6px; border: 1.5px solid var(--ink); background: var(--field); box-shadow: var(--pop-shadow), 0 12px 30px -12px #0006; }
+.more-list button { display: flex; align-items: center; gap: 11px; min-height: 46px; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.more-list button:hover:not(:disabled), .more-list button:focus-visible { background: var(--paper-2); }
+.more-list button:disabled { opacity: .4; cursor: default; }
+.more-list button svg { flex: none; }
+.more-list span { display: flex; flex-direction: column; }
+.more-list small { font-size: 11px; font-weight: 500; color: var(--muted); }
+.more-list .bad { color: var(--bad); }
 h1 { margin-right: 6px; min-width: 0; font-size: 25px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
 .rename { display: flex; gap: 8px; flex: 1; }
-.crew { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.crew-list { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.crew { min-width: 0; }
+.crew-list { display: flex; gap: 6px; width: 100%; padding: 2px 1px 4px; overflow-x: auto; scrollbar-width: none; border: 0; background: none; text-align: left; cursor: pointer; }
 .names { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
 .names b { font-weight: 700; overflow-wrap: anywhere; }
 .names em { font-style: normal; font-size: 10.5px; font-weight: 500; color: var(--muted); }
 .who.me .names em { color: inherit; opacity: .75; }
-.who { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px 0 4px; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 13px; font-weight: 600; }
+.who { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px 0 4px; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 13px; font-weight: 600; }
 .who i { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font-style: normal; font-size: 13px; font-weight: 800; text-shadow: 0 1px 1px rgba(0,0,0,.35); }
 .who small { font-weight: 800; color: var(--green-ink); }
 .who.me { border-color: var(--ink); background: var(--green); box-shadow: var(--pop-shadow); }
 .who.me small { color: inherit; }
 .who.add { padding-left: 10px; color: var(--muted); font-weight: 500; border-style: dashed; }
-.notme { padding: 0; border: 0; background: none; font-size: 12px; text-decoration: underline; color: var(--muted); }
-.pills { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-button.pill { cursor: pointer; min-height: 28px; }
-.standing { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0; padding-left: 4px; }
-.standing strong { font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.standing .good { color: var(--green-ink); }
-.send { display: flex; flex-wrap: wrap; gap: 8px; }
-.send .btn { min-height: 34px; font-size: 12px; }
+.standing { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 2px 12px; padding: 0 4px; }
+.standing > .btn { min-height: 44px; justify-self: start; }
+.said { display: flex; flex-direction: column; min-width: 0; }
+.said span { font-size: 13.5px; font-weight: 700; overflow-wrap: anywhere; }
+.said strong { font-size: 30px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.said.good strong { color: var(--green-ink); }
+.said.warn strong { color: var(--bad); }
+.said small { font-size: 11.5px; }
+.total { grid-column: 1 / -1; margin: 0; font-size: 12px; }
 .stage { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--paper-2); }
 .stage > * { flex: none; }
 
@@ -674,28 +718,27 @@ button.pill { cursor: pointer; min-height: 28px; }
   .app { height: auto; min-height: 100dvh; }
   .top { flex-wrap: wrap; height: auto; gap: 8px; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left)); }
   .menu, .backdrop { display: none; }
-  .on-trip .back { display: inline-grid; }
-  .on-trip .brand { font-size: 0; gap: 0; }
-  .on-trip .brand mark { display: none; }
+  .on-trip .top { display: none; }
+  .on-trip .title .back { display: inline-grid; place-items: center; flex: none; width: 40px; height: 44px; margin-left: -8px; }
+  .on-trip .body { padding-top: max(10px, env(safe-area-inset-top)); }
+  .title h1 { font-size: 21px; }
   .you { width: 38px; padding: 0; }
   .you span { display: none; }
   .on-home .you { width: auto; padding: 0 10px; }
   .on-home .you span { display: inline; max-width: 112px; }
   .on-home .you svg { display: none; }
-  .tabs { order: 3; width: 100%; gap: 6px; }
-  .tabs button { flex: 1; justify-content: center; padding: 0 4px; gap: 6px; min-height: 44px; }
-  button.pill, .send .btn, .you, .theme { min-height: 44px; }
+  .tabs button { padding: 0 4px; gap: 6px; min-height: 44px; }
+  .you, .theme { min-height: 44px; }
   .you, .theme { min-width: 44px; }
   .body { display: flex; flex-direction: column; padding: 0 max(12px, env(safe-area-inset-right)) calc(90px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
 
   /* Two screens: your trips, or one trip. */
-  .on-home .tabs, .on-home .main, .on-home .fab, .on-trip .sidebar { display: none; }
+  .on-home .main, .on-home .fab, .on-trip .sidebar { display: none; }
   .sidebar, .sidebar.is-open { position: static; width: auto; visibility: visible; transform: none; transition: none; border: 0; background: none; }
   .sidebar :deep(.side) { height: auto; padding: 14px 0; }
 
   .main { flex: none; padding-bottom: 0; }
   .sheet { flex: none; }
-  .send .btn { flex: 1; }
   .stage { overflow: hidden; }
 
   /* The expense form opens over the trip. */
@@ -703,7 +746,8 @@ button.pill { cursor: pointer; min-height: 28px; }
   .rail.is-open { display: flex; flex-direction: column; gap: 10px; position: fixed; inset: 0; z-index: 40; overflow: auto; overscroll-behavior: contain; padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); background: var(--paper); }
   .close { display: inline-flex; align-self: flex-end; flex: none; }
   .rail :deep(.form) { flex: none; }
-  .on-trip .fab { display: inline-flex; position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 30; min-height: 52px; padding: 0 22px; border-radius: 999px; font-size: 15px; }
+  .on-trip .fab { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; padding: 10px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); border-top: 1px solid var(--line); background: var(--paper); }
+  .fab .btn { width: 100%; justify-content: center; min-height: 50px; font-size: 15px; }
   .update { bottom: 84px; }
 }
 </style>

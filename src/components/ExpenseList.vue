@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ChevronRight } from '@lucide/vue';
 import { colorAt } from '../colors';
 import { formatBaht } from '../domain/money';
 import { expenseShares } from '../domain/settle';
@@ -20,15 +19,16 @@ function yours(e: Expense): { text: string; tone: 'owe' | 'back' | 'none' } | un
   const share = expenseShares(e).get(props.me) ?? 0;
   if (e.paidBy === props.me) {
     const back = e.amount - share;
-    return back > 0 ? { text: `You get back ${formatBaht(back)}`, tone: 'back' } : { text: 'Just yours', tone: 'none' };
+    return back > 0 ? { text: `you get ${formatBaht(back)}`, tone: 'back' } : { text: 'just yours', tone: 'none' };
   }
-  return share > 0 ? { text: `You owe ${formatBaht(share)}`, tone: 'owe' } : { text: 'Not in this one', tone: 'none' };
+  return share > 0 ? { text: `you owe ${formatBaht(share)}`, tone: 'owe' } : { text: 'not in this one', tone: 'none' };
 }
 
+/** Only said when it is not the usual: everyone, evenly. */
 function how(e: Expense) {
+  if (e.split) return ' · uneven';
   const n = e.splitBetween.length;
-  if (n === props.members.length && !e.split) return 'Everyone, evenly';
-  return `${e.split ? 'Uneven' : 'Even'}, ${n} ${n === 1 ? 'person' : 'people'}`;
+  return n === props.members.length ? '' : ` · ${n} ${n === 1 ? 'person' : 'people'}`;
 }
 
 const day = (iso: string) => {
@@ -63,17 +63,16 @@ const groups = computed(() => {
         <li v-for="e in g.items" :key="e.id">
           <button type="button" class="open" :aria-label="`Edit ${e.title}, ${formatBaht(e.amount)}`" @click="$emit('edit', e.id)">
           <span class="payer" :style="{ background: colorOf(e.paidBy) }" aria-hidden="true">{{ letter(e.paidBy) }}</span>
-          <div class="main">
-            <div class="line">
-              <h4>{{ e.title }}</h4>
+          <span class="main">
+            <span class="line">
+              <b class="what">{{ e.title }}</b>
               <strong>{{ formatBaht(e.amount) }}</strong>
-            </div>
-            <p class="meta muted">{{ nameOf(e.paidBy) }} paid · {{ how(e) }}</p>
-            <div class="line">
+            </span>
+            <span class="line sub">
+              <span class="muted">{{ nameOf(e.paidBy) }} paid{{ how(e) }}</span>
               <span class="mine" :class="yours(e)?.tone">{{ yours(e)?.text }}</span>
-              <ChevronRight class="go" :size="16" aria-hidden="true" />
-            </div>
-          </div>
+            </span>
+          </span>
           </button>
         </li>
       </ul>
@@ -83,22 +82,20 @@ const groups = computed(() => {
 
 <style scoped>
 .empty { padding: 48px 24px; text-align: center; }
-.list { padding: 0 12px 8px; }
-.day { margin: 14px 4px 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
-ul { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
-li { border: 1.3px solid var(--line-strong); border-radius: 10px; background: var(--field); transition: border-color .12s, box-shadow .12s; }
-li:hover { border-color: var(--ink); }
-li:active { box-shadow: inset 0 0 0 1px var(--ink); }
-.open { display: flex; gap: 10px; width: 100%; min-height: 64px; padding: 10px 12px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.open:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.go { flex: none; color: var(--muted); }
-.payer { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-top: 1px; border-radius: 50%; color: #fff; font-size: 14px; font-weight: 800; text-shadow: 0 1px 1px rgba(0,0,0,.35); }
-.main { flex: 1; min-width: 0; }
-.line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-h4 { min-width: 0; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
-strong { flex: none; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.meta { margin: 1px 0 2px; font-size: 12px; }
-.mine { font-size: 12.5px; font-weight: 700; }
+.list { padding: 0 8px 8px; }
+.day { margin: 10px 4px 5px; font-size: 12px; font-weight: 700; color: var(--muted); }
+ul { margin: 0; padding: 0; list-style: none; border: 1.3px solid var(--line-strong); border-radius: 10px; background: var(--field); overflow: hidden; }
+li + li { border-top: 1px solid var(--line); }
+.open { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 58px; padding: 9px 11px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color .12s; }
+.open:hover, .open:active { background: var(--paper-2); }
+.open:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
+.payer { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: #fff; font-size: 14px; font-weight: 800; text-shadow: 0 1px 1px rgba(0,0,0,.35); }
+.main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.line { display: flex; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
+.sub { flex-wrap: wrap; font-size: 12px; }
+.what { min-width: 0; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+strong { flex: none; font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.mine { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
 .mine.owe { color: var(--bad); }
 .mine.back { color: var(--green-ink); }
 .mine.none { font-weight: 500; color: var(--muted); }
