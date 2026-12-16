@@ -1,6 +1,8 @@
 import type { Change } from '../domain/ops';
 
 export const SAMPLE_ID = 'sample';
+/** The sample person that stands in for whoever is looking at it. */
+export const SAMPLE_YOU = 'nong';
 
 /** Shown on the first visit so the board has something on it. It never syncs. */
 export function sampleChanges(at: string): Change[] {

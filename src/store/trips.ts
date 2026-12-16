@@ -3,7 +3,7 @@ import { inOrder, NAME_LIMITS, problem, replay, toTrips, type Change, type Draft
 import type { Expense, Payment, Trip } from '../domain/types';
 import type { Repo } from './repo';
 import { changesFromV1 } from './migrate';
-import { sampleChanges, SAMPLE_ID } from './sample';
+import { sampleChanges, SAMPLE_ID, SAMPLE_YOU } from './sample';
 
 /** Most people that can be added in one go. */
 export const MAX_NEW_PEOPLE = 30;
@@ -256,7 +256,7 @@ export async function createStore(repo: Repo, options: Options = {}) {
   };
 
   /** The member this device belongs to on the open trip, if they are still on it. */
-  const me = () => active()?.members.find((m) => m.id === state.me[state.activeId])?.id;
+  const me = () => active()?.members.find((m) => m.id === (state.me[state.activeId] ?? (isSample(state.activeId) ? SAMPLE_YOU : '')))?.id;
 
   /** Trips where a new name for yourself could be applied. */
   function renameChoices(name: string) {
