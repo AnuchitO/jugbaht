@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from 'vue';
-import { RotateCcw } from '@lucide/vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { RotateCcw, Trash2 } from '@lucide/vue';
 import { amountProblem, formatBaht, parseAmount } from '../domain/money';
 import { fill, rebalance, refit, type Values } from '../domain/rebalance';
-import { weighted } from '../domain/settle';
+import { expenseShares, weighted } from '../domain/settle';
 import type { Expense, Member, SplitMode } from '../domain/types';
 import { colorAt } from '../colors';
 import SplitEditor from './SplitEditor.vue';
 
-const props = defineProps<{ tripId: string; members: Member[]; me?: string; editing?: Expense }>();
-const emit = defineEmits<{ save: [input: Omit<Expense, 'id' | 'createdAt'>, id?: string]; cancel: [] }>();
+const props = defineProps<{ tripId: string; members: Member[]; me?: string; editing?: Expense; past?: { title: string; at: string }[] }>();
+const emit = defineEmits<{ save: [input: Omit<Expense, 'id' | 'createdAt'>, id?: string]; cancel: []; remove: [id: string] }>();
 
 const title = ref('');
 const amount = ref('');
@@ -17,25 +17,25 @@ const paidBy = ref('');
 const split = ref<string[]>([]);
 const error = ref('');
 /**
- * Percent is where an even split lives: everyone starts equal, and nothing is
- * stored as a percentage until someone is changed.
+ * Amounts is where an even split lives: everyone starts equal, with each share
+ * also shown as a percent, and nothing is stored as uneven until someone is
+ * changed. Older percent splits open here as amounts.
  */
 const modes: { id: SplitMode; label: string }[] = [
-  { id: 'percent', label: 'Percent' },
   { id: 'exact', label: 'Amounts' },
   { id: 'shares', label: 'Shares' },
 ];
 type Mode = SplitMode;
-const mode = ref<Mode>('percent');
+const mode = ref<Mode>('exact');
 
 /** The way this trip was last split, so the next expense starts the same way. */
 const remember = `jugbaht:split:${props.tripId}`;
 function preferred(): Mode {
   try {
     const saved = localStorage.getItem(remember);
-    return modes.find((m) => m.id === saved)?.id ?? 'percent';
+    return modes.find((m) => m.id === saved)?.id ?? 'exact';
   } catch {
-    return 'percent';
+    return 'exact';
   }
 }
 
@@ -44,6 +44,66 @@ const values = ref<Values>({});
 /** People set by hand, oldest first. The rest absorb changes. */
 const touched = ref<string[]>([]);
 const amountInput = useTemplateRef<HTMLInputElement>('amountInput');
+const titleInput = useTemplateRef<HTMLInputElement>('titleInput');
+const howBox = useTemplateRef<HTMLElement>('howBox');
+
+/** Meals are named by the clock: what this trip usually buys at this hour comes first. */
+const part = (hour: number) => (hour >= 5 && hour < 10 ? 'morning' : hour < 15 ? 'midday' : hour < 18 ? 'afternoon' : hour < 24 ? 'evening' : 'night');
+const STARTERS: Record<string, string[]> = {
+  morning: ['Breakfast', 'Coffee'], midday: ['Lunch', 'Coffee'], afternoon: ['Coffee', 'Snacks'],
+  evening: ['Dinner', 'Drinks'], night: ['Taxi', 'Drinks'],
+};
+const MORE = ['Taxi', 'Groceries', 'Hotel', 'Tickets', 'Fuel'];
+const ranked = computed(() => {
+  const now = part(new Date().getHours());
+  const score = new Map<string, number>();
+  for (const e of props.past ?? []) score.set(e.title, (score.get(e.title) ?? 0) + 1 + (part(new Date(e.at).getHours()) === now ? 3 : 0));
+  // A Map keeps first-seen order, so equal scores stay newest first.
+  for (const t of [...STARTERS[now]!, ...MORE]) if (!score.has(t)) score.set(t, 0);
+  return [...score].sort((a, b) => b[1] - a[1]).map(([t]) => t);
+});
+/** True while the name is only our guess, so every suggestion stays on offer. */
+const guessed = ref(false);
+const suggestions = computed(() => {
+  const typed = guessed.value ? '' : title.value.trim().toLowerCase();
+  const hits = typed
+    ? ranked.value.filter((t) => t.toLowerCase().includes(typed) && t.toLowerCase() !== typed)
+        .sort((a, b) => Number(b.toLowerCase().startsWith(typed)) - Number(a.toLowerCase().startsWith(typed)))
+    : ranked.value;
+  return hits.slice(0, 5);
+});
+
+/**
+ * A web page cannot add words to the phone's own suggestion strip, so on a touch
+ * screen the names sit in a bar glued to the top of the keyboard instead.
+ */
+const touch = window.matchMedia('(pointer: coarse)').matches;
+const naming = ref(false);
+const lift = ref(0);
+function track() {
+  const v = window.visualViewport;
+  lift.value = v ? Math.max(0, Math.round(window.innerHeight - v.offsetTop - v.height)) : 0;
+}
+onMounted(() => { window.visualViewport?.addEventListener('resize', track); window.visualViewport?.addEventListener('scroll', track); });
+onBeforeUnmount(() => { window.visualViewport?.removeEventListener('resize', track); window.visualViewport?.removeEventListener('scroll', track); });
+/** From the amount, straight to naming it. */
+async function toTitle() {
+  // The likeliest name goes in already selected: Next accepts it, typing replaces it.
+  if (!props.editing && !title.value.trim() && ranked.value[0]) { title.value = ranked.value[0]; guessed.value = true; }
+  titleInput.value?.focus();
+  await nextTick();
+  titleInput.value?.select();
+}
+/** From naming it, straight down to who shares it, with the keyboard out of the way. */
+function toSplit() {
+  titleInput.value?.blur();
+  howBox.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function pick(text: string) {
+  guessed.value = false;
+  title.value = text;
+  toSplit();
+}
 defineExpose({ focus: () => amountInput.value?.focus() });
 
 const ids = () => props.members.map((m) => m.id);
@@ -61,10 +121,12 @@ function restoreDraft() {
     title.value = d.title;
     amount.value = d.amount;
     if (ids().includes(d.paidBy)) paidBy.value = d.paidBy;
-    mode.value = modes.some((m) => m.id === d.mode) ? d.mode : 'percent';
+    const known = modes.some((m) => m.id === d.mode);
+    mode.value = known ? d.mode : 'exact';
     split.value = d.split.filter((id: string) => ids().includes(id));
-    values.value = d.values;
-    touched.value = d.touched;
+    // A draft made in the old Percent tab cannot be read as amounts.
+    values.value = known ? d.values : {};
+    touched.value = known ? d.touched : [];
   } catch { /* start blank */ }
 }
 
@@ -74,12 +136,14 @@ function reset() {
   amount.value = e ? (e.amount % 100 ? (e.amount / 100).toFixed(2) : String(e.amount / 100)) : '';
   paidBy.value = e?.paidBy ?? props.me ?? (ids().includes(paidBy.value) ? paidBy.value : ids()[0] ?? '');
   split.value = e ? [...e.splitBetween] : ids();
-  mode.value = e ? e.split?.mode ?? 'percent' : preferred();
-  values.value = { ...e?.split?.values };
+  mode.value = e ? (e.split?.mode === 'shares' ? 'shares' : 'exact') : preferred();
+  // An old percent split opens as the amounts it works out to.
+  values.value = e?.split?.mode === 'percent' ? Object.fromEntries(expenseShares(e)) : { ...e?.split?.values };
   // A saved split is all deliberate, so adjust it one person at a time.
   touched.value = e?.split ? [...e.splitBetween] : [];
   error.value = '';
   kept = {};
+  guessed.value = false;
   if (!e) restoreDraft();
   balance();
 }
@@ -244,12 +308,25 @@ function submit() {
     <template v-else>
       <label>
         <span>Amount in baht</span>
-        <input ref="amountInput" v-model="amount" class="field amount" inputmode="decimal" placeholder="0" @focus="($event.target as HTMLInputElement).select()" />
+        <input ref="amountInput" v-model="amount" class="field amount" inputmode="decimal" enterkeyhint="next" placeholder="0" @keydown.enter.prevent="toTitle" @focus="($event.target as HTMLInputElement).select()" />
       </label>
       <label>
         <span>What for (optional)</span>
-        <input v-model="title" class="field" maxlength="60" placeholder="Dinner, fuel, tickets" />
+        <input
+          ref="titleInput" v-model="title" class="field" maxlength="60" placeholder="Dinner, fuel, tickets"
+          enterkeyhint="next" autocomplete="off" @keydown.enter.prevent="toSplit"
+          @input="guessed = false" @focus="naming = true; track()" @blur="naming = false"
+        />
       </label>
+      <Teleport v-if="touch" to="body">
+        <div v-if="naming && suggestions.length" class="hints dock" role="group" aria-label="Suggested names" :style="{ bottom: `${lift}px` }">
+          <button v-for="t in suggestions" :key="t" type="button" @pointerdown.prevent @click="pick(t)">{{ t }}</button>
+        </div>
+      </Teleport>
+      <div v-else-if="suggestions.length" class="hints" role="group" aria-label="Suggested names">
+        <!-- pointerdown is held back so the keyboard does not collapse before the tap lands. -->
+        <button v-for="t in suggestions" :key="t" type="button" @pointerdown.prevent @click="pick(t)">{{ t }}</button>
+      </div>
       <fieldset>
         <legend>Paid by</legend>
         <label v-for="(m, i) in members" :key="m.id" class="choice">
@@ -257,10 +334,10 @@ function submit() {
           <span><i :style="{ background: colorAt(m.slot ?? i) }" />{{ m.name }}<small v-if="m.id === me">(you)</small></span>
         </label>
       </fieldset>
-      <div class="how" role="group" aria-labelledby="split-title">
+      <div ref="howBox" class="how" role="group" aria-labelledby="split-title">
         <div class="how-head">
           <span id="split-title">Split</span>
-          <button v-if="touched.length" type="button" class="reset" @click="evenOut">
+          <button type="button" class="reset" :disabled="!touched.length" @click="evenOut">
             <RotateCcw :size="12" aria-hidden="true" />Make even
           </button>
         </div>
@@ -271,7 +348,7 @@ function submit() {
           >{{ m.label }}</button>
         </div>
         <p v-if="mode === 'exact' && !satang" class="muted note">Enter the total first.</p>
-        <p v-else-if="!uneven" class="muted note">Shared evenly. {{ mode === 'percent' ? 'Move anyone’s percent to change that.' : mode === 'shares' ? 'Give someone more shares to change that.' : 'Type an amount to change that.' }}</p>
+        <p v-else-if="!uneven" class="muted note">Shared evenly. {{ mode === 'shares' ? 'Give someone more shares to change that.' : 'Type or drag anyone’s amount to change that.' }}</p>
         <SplitEditor :mode="mode" :people="chosen" :values="values" :total="satang" :auto="auto" :even="!uneven" @set="setValue" @toggle="toggle" />
       </div>
       <div class="actions">
@@ -282,6 +359,7 @@ function submit() {
         <p v-else-if="auto.length === 1" class="muted note">{{ nameOf(auto[0]!) }} gets what is left: {{ inUnit(values[auto[0]!] ?? 0) }}</p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <div class="buttons">
+          <button v-if="editing" type="button" class="btn danger" :aria-label="`Delete ${editing.title}`" @click="emit('remove', editing.id)"><Trash2 :size="14" aria-hidden="true" />Delete</button>
           <button v-if="editing" type="button" class="btn" @click="emit('cancel')">Cancel</button>
           <button type="submit" class="btn btn--pop">{{ editing ? 'Save changes' : 'Add expense' }}</button>
         </div>
@@ -302,9 +380,16 @@ fieldset { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; bord
 .choice i { width: 9px; height: 9px; border-radius: 50%; }
 .choice input:checked + span { border-color: var(--ink); background: var(--green); box-shadow: var(--pop-shadow); font-weight: 700; }
 .choice input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
-.how-head { display: flex; align-items: center; justify-content: space-between; min-height: 22px; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
-.reset { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; border: 0; background: none; font-size: 11.5px; font-weight: 700; text-decoration: underline; }
-.modes { display: grid; grid-template-columns: repeat(3, 1fr); overflow: hidden; border: 1.3px solid var(--line-strong); border-radius: 8px; }
+.hints { display: flex; gap: 6px; margin-top: -4px; overflow-x: auto; scrollbar-width: none; }
+.hints button { flex: none; min-height: 30px; max-width: 100%; padding: 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 12px; font-weight: 600; }
+.hints.dock { position: fixed; left: 0; right: 0; z-index: 60; flex-wrap: nowrap; gap: 6px; margin: 0; padding: 4px 8px; scrollbar-width: none; overflow-x: auto; border-top: 1px solid var(--line-strong); background: var(--card); box-shadow: 0 -4px 14px rgb(0 0 0 / .18); }
+.hints.dock button { flex: none; min-height: 34px; padding: 0 10px; font-size: 12.5px; }
+.hints button:active { background: var(--green); }
+.how-head { display: flex; align-items: center; justify-content: space-between; min-height: 30px; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
+.reset { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 10px; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 12px; font-weight: 700; }
+.reset:disabled { opacity: .4; }
+.reset:not(:disabled):active { background: var(--green); }
+.modes { display: grid; grid-template-columns: repeat(2, 1fr); overflow: hidden; border: 1.3px solid var(--line-strong); border-radius: 8px; }
 .modes button { min-height: 34px; padding: 0 2px; border: 0; background: var(--field); font-size: 12px; }
 .modes button + button { border-left: 1px solid var(--line-strong); }
 .modes button:focus-visible { outline-offset: -4px; }
@@ -316,8 +401,11 @@ fieldset { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; bord
 @media (pointer: coarse), (max-width: 800px) {
   .form .field { min-height: 44px; }
   .modes button { min-height: 44px; }
+  .reset { min-height: 36px; }
 }
 .buttons .btn--pop { flex: 1; }
+.danger { color: var(--bad); border-color: var(--bad); }
+.danger svg { margin-right: 4px; }
 .left { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .left .btn { min-height: 32px; font-size: 12px; }
 .form :deep(li) { scroll-margin-bottom: 150px; }

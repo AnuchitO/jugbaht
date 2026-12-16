@@ -47,6 +47,11 @@ const owed = computed(() => {
 });
 
 const value = (id: string) => props.values[id] ?? 0;
+/** A person's part of the total, so amounts can be read as percentages too. */
+const percent = (id: string) => {
+  const p = props.total ? (value(id) / props.total) * 100 : 0;
+  return String(Math.round(p * 10) / 10);
+};
 const change = (id: string, next: number, typed = false) => emit('set', id, Math.min(max.value, Math.max(0, next)), typed);
 const show = (v: number) => (v % 100 === 0 ? String(v / 100) : (v / 100).toFixed(2));
 /** Taps land on round numbers, even when starting from something like 333.34. */
@@ -75,6 +80,7 @@ function typedIn(id: string, event: Event) {
       <span v-if="!p.included" class="note">Not included</span>
       <template v-else>
         <strong v-if="mode !== 'exact'" class="owed">{{ total ? formatBaht(owed.get(p.id) ?? 0) : '' }}</strong>
+        <span v-else-if="total" class="pct" :aria-label="`${percent(p.id)} percent`">{{ percent(p.id) }}%</span>
 
         <div v-if="mode !== 'equal'" class="stepper">
           <button type="button" :disabled="disabled || !value(p.id)" :aria-label="`Less for ${p.name}`" @click="nudge(p.id, -1)">
@@ -82,7 +88,7 @@ function typedIn(id: string, event: Event) {
           </button>
           <label>
             <input
-              inputmode="decimal" :value="show(value(p.id))" :style="{ width: `${Math.max(mode === 'shares' ? 3 : 6, show(value(p.id)).length + 1)}ch` }" :disabled="disabled"
+              inputmode="decimal" :value="show(value(p.id))" :disabled="disabled"
               :aria-label="`${p.name}, ${mode === 'exact' ? 'baht' : mode === 'percent' ? 'percent' : 'shares'}`"
               @focus="($event.target as HTMLInputElement).select()" @change="typedIn(p.id, $event)"
             />
@@ -106,36 +112,45 @@ function typedIn(id: string, event: Event) {
 
 <style scoped>
 ul { margin: 0; padding: 0; list-style: none; }
-li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: 46px; padding: 6px 0; }
+/* A fixed grid: name | share | stepper, so nothing shifts as numbers change length. */
+li { display: grid; grid-template-columns: minmax(0, 1fr) 52px auto; grid-template-areas: 'who pct step' 'slide slide slide'; align-items: center; column-gap: 8px; min-height: 46px; padding: 6px 0; }
+.stepper { grid-area: step; }
+.slide { grid-area: slide; }
+.note { grid-area: pct / pct / pct / step-end; justify-self: end; }
 li + li { border-top: 1px solid var(--line); }
 
-.who { position: relative; display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; min-height: 44px; cursor: pointer; }
+.who { grid-area: who; position: relative; display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; cursor: pointer; }
 .who input { position: absolute; opacity: 0; pointer-events: none; }
 .box { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--who); color: #fff; }
 .who input:focus-visible + .box { outline: 2px solid var(--ink); outline-offset: 2px; }
 .out .box { background: var(--field); border-color: var(--line-strong); }
-.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.name { min-width: 0; overflow-wrap: anywhere; line-height: 1.2; font-weight: 700; }
 @media (max-width: 420px) {
-  .who { flex-basis: 100%; }
+  li { grid-template-columns: minmax(0, 1fr) 52px; grid-template-areas: 'who pct' 'step step' 'slide slide'; }
+  .stepper { justify-self: stretch; justify-content: space-between; }
+  .stepper label { flex: 1; justify-content: center; }
+  .note { grid-area: pct; }
   .name { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
-  .owed { margin-left: auto; }
 }
 .out .name, .note { color: var(--muted); font-weight: 500; }
 .note { font-size: 11.5px; }
-.owed { font-variant-numeric: tabular-nums; }
+.owed, .pct { font-variant-numeric: tabular-nums; }
+.owed, .pct { grid-area: pct; justify-self: end; }
+.owed { white-space: nowrap; }
+.pct { box-sizing: border-box; width: 52px; padding: 2px 0; border-radius: 999px; background: var(--violet); text-align: center; font-size: 11.5px; font-weight: 700; color: var(--ink); }
 
 /* One joined control instead of three boxes. */
-.stepper { display: flex; flex: none; align-items: stretch; height: 40px; overflow: hidden; border: 1.3px solid var(--line-strong); border-radius: 8px; background: var(--field); }
-.stepper button { display: grid; place-items: center; width: 40px; padding: 0; border: 0; background: none; }
+.stepper { display: flex; align-items: stretch; height: 40px; overflow: hidden; border: 1.3px solid var(--line-strong); border-radius: 8px; background: var(--field); }
+.stepper button { display: grid; place-items: center; width: 34px; padding: 0; border: 0; background: none; }
 .stepper button:not(:disabled):active { background: var(--green); }
 .stepper label { display: flex; align-items: center; gap: 2px; padding: 0 5px; border-inline: 1px solid var(--line); }
-.stepper input { padding: 0; border: 0; background: none; text-align: right; font-weight: 800; }
-.stepper label:not(:has(span)) input { text-align: center; }
+.stepper input { width: 8ch; padding: 0; border: 0; background: none; text-align: right; font-weight: 800; }
+.stepper label:not(:has(span)) input { width: 5ch; text-align: center; }
 .stepper button:focus-visible, .stepper input:focus-visible { outline-offset: -3px; }
 .name small { margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 500; }
 .stepper label span { font-size: 11px; color: var(--muted); }
 
-.slide { appearance: none; flex-basis: 100%; min-width: 0; height: 30px; margin: 0; padding: 0; background: none; cursor: grab; touch-action: pan-y; }
+.slide { appearance: none; min-width: 0; height: 30px; margin: 0; padding: 0; background: none; cursor: grab; touch-action: pan-y; }
 .slide:active { cursor: grabbing; }
 .slide:disabled { opacity: .45; cursor: default; }
 .slide::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--who) var(--at), var(--line-strong) var(--at)); }

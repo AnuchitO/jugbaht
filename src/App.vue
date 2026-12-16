@@ -13,6 +13,7 @@ import AppStatus from './components/AppStatus.vue';
 import TripSidebar from './components/TripSidebar.vue';
 import SettleUp from './components/SettleUp.vue';
 import { colorAt } from './colors';
+import { SAMPLE_ID } from './store/sample';
 import ExpenseForm from './components/ExpenseForm.vue';
 import ExpenseList from './components/ExpenseList.vue';
 import NewTripForm from './components/NewTripForm.vue';
@@ -46,8 +47,22 @@ const total = computed(() => trip.value?.expenses.reduce((sum, e) => sum + e.amo
 const shown = computed(() => {
   const t = trip.value;
   if (!t) return undefined;
-  return { ...t, members: t.members.map((m) => ({ ...m, name: store.nicknameOf(t.id, m.id) || m.name })) };
+  const sample = t.id === SAMPLE_ID && store.state.myName;
+  return {
+    ...t,
+    members: t.members.map((m) => {
+      // In the sample trip you are its first person, under your own name.
+      if (sample && m.id === me.value) return { ...m, name: store.state.myName, username: store.state.myName, realName: undefined as string | undefined };
+      const nick = store.nicknameOf(t.id, m.id);
+      return nick ? { ...m, name: nick, realName: m.name } : { ...m, realName: undefined as string | undefined };
+    }),
+  };
 });
+/** What this trip's expenses were called and when, newest first, to suggest names. */
+const pastTitles = computed(() => [...(trip.value?.expenses ?? [])]
+  .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  .map((e) => ({ title: e.title.trim(), at: e.createdAt }))
+  .filter((e) => e.title && e.title !== 'Expense'));
 const nameOf = (id: string) => shown.value?.members.find((m) => m.id === id)?.name ?? '?';
 
 /*
@@ -478,7 +493,7 @@ function renameMember(id: string, name: string) {
             <button type="button" class="crew-list" :aria-label="`${trip.members.length} ${trip.members.length === 1 ? 'person' : 'people'} on this trip. Open the list`" @click="people = 'open'">
               <span v-for="(m, i) in shown!.members" :key="m.id" class="who" :class="{ me: m.id === me }">
                 <i :style="{ background: colorAt(m.slot ?? i) }" aria-hidden="true">{{ [...m.name][0] }}</i>
-                <span class="names"><b>{{ m.name }}</b><em v-if="m.username">@{{ m.username }}</em></span><small v-if="m.id === me">you</small>
+                <span class="names"><b>{{ m.name }}</b><em v-if="m.realName || m.username">{{ [m.realName, m.username && `@${m.username}`].filter(Boolean).join(' · ') }}</em></span><small v-if="m.id === me">you</small>
               </span>
               <span class="who add"><Plus :size="14" aria-hidden="true" />Add</span>
             </button>
@@ -511,7 +526,7 @@ function renameMember(id: string, name: string) {
             </div>
             <ExpenseList
               v-else-if="tab === 'expenses'" :expenses="trip.expenses" :members="shown!.members" :me="me"
-              @edit="edit" @remove="(id) => once(() => removeExpense(id))"
+              @edit="edit"
             />
             <SettleUp
               v-else v-model:open="openPerson" :trip="shown!" :net="net" :payments="payments" :me="me"
@@ -532,7 +547,7 @@ function renameMember(id: string, name: string) {
 
       <aside v-if="trip" class="rail" :class="{ 'is-open': sheet }" :role="blocked ? 'dialog' : undefined" :aria-modal="blocked || undefined" aria-label="Expense form">
         <button type="button" class="btn close" @click="closeSheet"><X :size="15" aria-hidden="true" />Close</button>
-        <ExpenseForm ref="form" :key="trip.id" :trip-id="trip.id" :me="me" :members="shown!.members" :editing="editing" @save="save" @cancel="closeSheet" />
+        <ExpenseForm ref="form" :key="trip.id" :trip-id="trip.id" :me="me" :members="shown!.members" :editing="editing" :past="pastTitles" @save="save" @cancel="closeSheet" @remove="(id) => once(() => { removeExpense(id); closeSheet(); })" />
       </aside>
 
       <button v-if="trip && trip.members.length > 1 && !sheet && tab === 'expenses'" type="button" class="btn btn--pop fab" @click="openSheet">
@@ -657,7 +672,7 @@ button.pill { cursor: pointer; min-height: 28px; }
 
 @media (max-width: 800px) {
   .app { height: auto; min-height: 100dvh; }
-  .top { flex-wrap: wrap; height: auto; padding: 10px 12px; gap: 8px; }
+  .top { flex-wrap: wrap; height: auto; gap: 8px; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left)); }
   .menu, .backdrop { display: none; }
   .on-trip .back { display: inline-grid; }
   .on-trip .brand { font-size: 0; gap: 0; }
@@ -671,7 +686,7 @@ button.pill { cursor: pointer; min-height: 28px; }
   .tabs button { flex: 1; justify-content: center; padding: 0 4px; gap: 6px; min-height: 44px; }
   button.pill, .send .btn, .you, .theme { min-height: 44px; }
   .you, .theme { min-width: 44px; }
-  .body { display: flex; flex-direction: column; padding: 0 12px 90px; }
+  .body { display: flex; flex-direction: column; padding: 0 max(12px, env(safe-area-inset-right)) calc(90px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
 
   /* Two screens: your trips, or one trip. */
   .on-home .tabs, .on-home .main, .on-home .fab, .on-trip .sidebar { display: none; }
@@ -685,7 +700,7 @@ button.pill { cursor: pointer; min-height: 28px; }
 
   /* The expense form opens over the trip. */
   .rail { display: none; }
-  .rail.is-open { display: flex; flex-direction: column; gap: 10px; position: fixed; inset: 0; z-index: 40; overflow: auto; padding: 12px; background: var(--paper); }
+  .rail.is-open { display: flex; flex-direction: column; gap: 10px; position: fixed; inset: 0; z-index: 40; overflow: auto; overscroll-behavior: contain; padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); background: var(--paper); }
   .close { display: inline-flex; align-self: flex-end; flex: none; }
   .rail :deep(.form) { flex: none; }
   .on-trip .fab { display: inline-flex; position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 30; min-height: 52px; padding: 0 22px; border-radius: 999px; font-size: 15px; }
