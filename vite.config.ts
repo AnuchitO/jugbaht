@@ -3,6 +3,8 @@ import vue from '@vitejs/plugin-vue';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  // Lets a Cloudflare quick tunnel reach the dev and preview servers (preview inherits this).
+  server: { allowedHosts: ['.trycloudflare.com'] },
   plugins: [
     vue(),
     VitePWA({
