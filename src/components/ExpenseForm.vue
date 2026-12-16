@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
-import { RotateCcw, Trash2 } from '@lucide/vue';
+import { RotateCcw, SlidersHorizontal, Trash2 } from '@lucide/vue';
 import { amountProblem, formatBaht, parseAmount } from '../domain/money';
 import { fill, rebalance, refit, type Values } from '../domain/rebalance';
 import { expenseShares, weighted } from '../domain/settle';
@@ -43,6 +43,8 @@ function preferred(): Mode {
 const values = ref<Values>({});
 /** People set by hand, oldest first. The rest absorb changes. */
 const touched = ref<string[]>([]);
+/** Most expenses are split evenly, so the controls for anything else stay away until asked for. */
+const custom = ref(false);
 const amountInput = useTemplateRef<HTMLInputElement>('amountInput');
 const titleInput = useTemplateRef<HTMLInputElement>('titleInput');
 const howBox = useTemplateRef<HTMLElement>('howBox');
@@ -145,6 +147,7 @@ function reset() {
   kept = {};
   guessed.value = false;
   if (!e) restoreDraft();
+  custom.value = !!e?.split || uneven.value;
   balance();
 }
 
@@ -200,6 +203,9 @@ function setMode(next: SplitMode) {
 
 function evenOut() {
   gesture = undefined;
+  custom.value = false;
+  mode.value = 'exact';
+  kept = {};
   values.value = {};
   touched.value = [];
   error.value = '';
@@ -233,6 +239,22 @@ const left = computed(() => (summed.value && whole.value
 const auto = computed(() => (summed.value && whole.value && touched.value.length
   ? people.value.filter((id) => !touched.value.includes(id)) : []));
 const nameOf = (id: string) => props.members.find((m) => m.id === id)?.name ?? '';
+const heading = computed(() => {
+  if (custom.value) return 'Split your way';
+  const n = people.value.length;
+  if (!n) return 'Split between nobody yet';
+  if (n === 1) return `Just ${nameOf(people.value[0]!)}`;
+  return n === props.members.length ? `Split evenly, all ${n}` : `Split evenly, ${n} people`;
+});
+/** Says in words what happens to the people nobody has set by hand. */
+const hint = computed(() => {
+  if (mode.value === 'exact' && !satang.value) return 'Enter the amount first.';
+  if (left.value) return '';
+  if (!uneven.value) return mode.value === 'shares' ? 'Give someone 2 shares and they pay twice as much.' : 'Change anyone’s amount and the others adjust.';
+  if (!auto.value.length) return '';
+  const rest = formatBaht(auto.value.reduce((sum, id) => sum + (values.value[id] ?? 0), 0));
+  return auto.value.length === 1 ? `${nameOf(auto.value[0]!)} gets the remaining ${rest}.` : `The other ${auto.value.length} share the remaining ${rest}.`;
+});
 const inUnit = (v: number) => (mode.value === 'percent' ? `${v / 100}%` : formatBaht(v));
 
 /** Scale what everyone has so it adds up: the usual way to share service and VAT. */
@@ -306,9 +328,12 @@ function submit() {
     <h2>{{ editing ? 'Edit expense' : 'Add an expense' }}</h2>
     <p v-if="members.length < 2" class="muted">Add at least two people to this trip first.</p>
     <template v-else>
-      <label>
-        <span>Amount in baht</span>
-        <input ref="amountInput" v-model="amount" class="field amount" inputmode="decimal" enterkeyhint="next" placeholder="0" @keydown.enter.prevent="toTitle" @focus="($event.target as HTMLInputElement).select()" />
+      <label class="total">
+        <span>Amount</span>
+        <span class="field big">
+          <i aria-hidden="true">฿</i>
+          <input ref="amountInput" v-model="amount" inputmode="decimal" enterkeyhint="next" placeholder="0" aria-label="Amount in baht" @keydown.enter.prevent="toTitle" @focus="($event.target as HTMLInputElement).select()" />
+        </span>
       </label>
       <label>
         <span>What for (optional)</span>
@@ -336,27 +361,30 @@ function submit() {
       </fieldset>
       <div ref="howBox" class="how" role="group" aria-labelledby="split-title">
         <div class="how-head">
-          <span id="split-title">Split</span>
-          <button type="button" class="reset" :disabled="!touched.length" @click="evenOut">
+          <span id="split-title">{{ heading }}</span>
+          <button v-if="custom" type="button" class="reset" @click="evenOut">
             <RotateCcw :size="12" aria-hidden="true" />Make even
           </button>
+          <button v-else type="button" class="reset" @click="custom = true">
+            <SlidersHorizontal :size="12" aria-hidden="true" />Change amounts
+          </button>
         </div>
-        <div class="modes">
-          <button
-            v-for="m in modes" :key="m.id" type="button" :class="{ 'is-on': mode === m.id }"
-            :aria-pressed="mode === m.id" @click="setMode(m.id)"
-          >{{ m.label }}</button>
-        </div>
-        <p v-if="mode === 'exact' && !satang" class="muted note">Enter the total first.</p>
-        <p v-else-if="!uneven" class="muted note">Shared evenly. {{ mode === 'shares' ? 'Give someone more shares to change that.' : 'Type or drag anyone’s amount to change that.' }}</p>
-        <SplitEditor :mode="mode" :people="chosen" :values="values" :total="satang" :auto="auto" :even="!uneven" @set="setValue" @toggle="toggle" />
+        <template v-if="custom">
+          <div class="modes">
+            <button
+              v-for="m in modes" :key="m.id" type="button" :class="{ 'is-on': mode === m.id }"
+              :aria-pressed="mode === m.id" @click="setMode(m.id)"
+            >{{ m.label }}</button>
+          </div>
+          <p v-if="hint" class="muted note" role="status">{{ hint }}</p>
+        </template>
+        <SplitEditor :mode="custom ? mode : 'equal'" :people="chosen" :values="values" :total="satang" :even="!uneven" @set="setValue" @toggle="toggle" />
       </div>
       <div class="actions">
         <p v-if="left" class="left" role="status">
           <span><strong>{{ inUnit(Math.abs(left)) }}</strong> {{ left > 0 ? 'left to assign' : 'over' }}</span>
           <button type="button" class="btn" @click="spread">Spread in proportion</button>
         </p>
-        <p v-else-if="auto.length === 1" class="muted note">{{ nameOf(auto[0]!) }} gets what is left: {{ inUnit(values[auto[0]!] ?? 0) }}</p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <div class="buttons">
           <button v-if="editing" type="button" class="btn danger" :aria-label="`Delete ${editing.title}`" @click="emit('remove', editing.id)"><Trash2 :size="14" aria-hidden="true" />Delete</button>
@@ -372,7 +400,10 @@ function submit() {
 .form { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 h2 { font-size: 17px; font-weight: 800; }
 label > span, legend { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
-.amount { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.big { display: flex !important; align-items: center; gap: 8px; margin: 0 !important; min-height: 60px; padding: 0 14px; cursor: text; }
+.big:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
+.big i { font-style: normal; font-size: 22px; font-weight: 700; color: var(--muted); }
+.big input { flex: 1; min-width: 0; align-self: stretch; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; font-size: 28px !important; font-weight: 800; font-variant-numeric: tabular-nums; }
 fieldset { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0; }
 .choice { position: relative; }
 .choice input { position: absolute; opacity: 0; pointer-events: none; }
@@ -385,16 +416,15 @@ fieldset { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; bord
 .hints.dock { position: fixed; left: 0; right: 0; z-index: 60; flex-wrap: nowrap; gap: 6px; margin: 0; padding: 4px 8px; scrollbar-width: none; overflow-x: auto; border-top: 1px solid var(--line-strong); background: var(--card); box-shadow: 0 -4px 14px rgb(0 0 0 / .18); }
 .hints.dock button { flex: none; min-height: 34px; padding: 0 10px; font-size: 12.5px; }
 .hints button:active { background: var(--green); }
-.how-head { display: flex; align-items: center; justify-content: space-between; min-height: 30px; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
-.reset { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 10px; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 12px; font-weight: 700; }
-.reset:disabled { opacity: .4; }
-.reset:not(:disabled):active { background: var(--green); }
+.how-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
+.reset { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 10px; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 12px; font-weight: 700; }
+.reset:active { background: var(--green); }
 .modes { display: grid; grid-template-columns: repeat(2, 1fr); overflow: hidden; border: 1.3px solid var(--line-strong); border-radius: 8px; }
 .modes button { min-height: 34px; padding: 0 2px; border: 0; background: var(--field); font-size: 12px; }
 .modes button + button { border-left: 1px solid var(--line-strong); }
 .modes button:focus-visible { outline-offset: -4px; }
 .modes button.is-on { background: var(--green); font-weight: 800; }
-.note { padding-top: 6px; font-size: 11.5px; }
+.note { padding-top: 8px; font-size: 12px; }
 .actions { display: flex; flex-direction: column; gap: 6px; position: sticky; bottom: 0; padding: 8px 0; margin-bottom: -8px; background: var(--card); }
 .choice span { min-height: 44px; }
 .buttons { display: flex; gap: 8px; }

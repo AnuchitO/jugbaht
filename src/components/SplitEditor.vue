@@ -17,8 +17,6 @@ const props = defineProps<{
   total: number | null;
   /** Nobody was set by hand: share evenly, to the satang. */
   even?: boolean;
-  /** People whose value was filled in for them. */
-  auto?: string[];
 }>();
 const emit = defineEmits<{ set: [id: string, value: number, typed: boolean]; toggle: [id: string] }>();
 
@@ -69,12 +67,12 @@ function typedIn(id: string, event: Event) {
 </script>
 
 <template>
-  <ul>
+  <ul :class="{ plain: mode === 'equal' }">
     <li v-for="p in people" :key="p.id" :class="{ out: !p.included }" :style="{ '--who': p.color }">
       <label class="who">
         <input type="checkbox" :checked="p.included" @change="emit('toggle', p.id)" />
         <span class="box" aria-hidden="true"><Check v-if="p.included" :size="13" :stroke-width="3.5" /></span>
-        <span class="name">{{ p.name }}<small v-if="auto?.includes(p.id)">auto</small></span>
+        <span class="name">{{ p.name }}</span>
       </label>
 
       <span v-if="!p.included" class="note">Not included</span>
@@ -147,7 +145,6 @@ li + li { border-top: 1px solid var(--line); }
 .stepper input { width: 8ch; padding: 0; border: 0; background: none; text-align: right; font-weight: 800; }
 .stepper label:not(:has(span)) input { width: 5ch; text-align: center; }
 .stepper button:focus-visible, .stepper input:focus-visible { outline-offset: -3px; }
-.name small { margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 500; }
 .stepper label span { font-size: 11px; color: var(--muted); }
 
 .slide { appearance: none; min-width: 0; height: 30px; margin: 0; padding: 0; background: none; cursor: grab; touch-action: pan-y; }
@@ -158,4 +155,8 @@ li + li { border-top: 1px solid var(--line); }
 .slide::-moz-range-track { height: 8px; border-radius: 4px; background: var(--line-strong); }
 .slide::-moz-range-progress { height: 8px; border-radius: 4px; background: var(--who); }
 .slide::-moz-range-thumb { width: 18px; height: 18px; border: 2px solid var(--ink); border-radius: 50%; background: var(--coin); box-shadow: 0 2px 0 var(--drop); }
+/* Evenly: nothing to adjust, so a person is one line. */
+.plain li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'who pct'; padding: 0; }
+.plain .who { flex-basis: auto; }
+.plain .note { grid-area: pct; }
 </style>
