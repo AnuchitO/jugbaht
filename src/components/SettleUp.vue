@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { Check, ChevronRight, QrCode, Undo2 } from '@lucide/vue';
+import { Check, ChevronRight, Pencil, QrCode, Undo2 } from '@lucide/vue';
 import { formatBaht } from '../domain/money';
 import type { Payment, Trip } from '../domain/types';
 import type { Store } from '../store/trips';
@@ -89,8 +89,8 @@ function toggleBoard() {
       <ul>
         <li v-for="p in toPay" :key="p.from + p.to" class="pay-row">
           <div class="top">
-            <span class="who-col"><span class="what">{{ nameOf(p.to) }}</span><button type="button" class="link small" :aria-label="`Other amount, you to ${nameOf(p.to)}`" @click="paying = { suggested: p }">Other amount</button></span>
-            <strong class="sum">{{ formatBaht(p.amount) }}</strong>
+            <span class="what">{{ nameOf(p.to) }}</span>
+            <button type="button" class="amt" :aria-label="`${formatBaht(p.amount)}. Change the amount, you to ${nameOf(p.to)}`" @click="paying = { suggested: p }">{{ formatBaht(p.amount) }}<Pencil :size="13" aria-hidden="true" /></button>
           </div>
           <div class="acts">
             <button type="button" class="btn btn--pop" :aria-label="`Mark paid: you to ${nameOf(p.to)}, ${formatBaht(p.amount)}`" @click="record(p)"><Check :size="15" aria-hidden="true" />Mark paid</button>
@@ -111,12 +111,12 @@ function toggleBoard() {
       <ul>
         <li v-for="p in toReceive" :key="p.from + p.to" class="pay-row">
           <div class="top">
-            <span class="who-col"><span class="what">{{ nameOf(p.from) }}</span><button type="button" class="link small" :aria-label="`Other amount, ${nameOf(p.from)} to you`" @click="paying = { suggested: p }">Other amount</button></span>
-            <strong class="sum">{{ formatBaht(p.amount) }}</strong>
+            <span class="what">{{ nameOf(p.from) }}</span>
+            <button type="button" class="amt" :aria-label="`${formatBaht(p.amount)}. Change the amount, ${nameOf(p.from)} to you`" @click="paying = { suggested: p }">{{ formatBaht(p.amount) }}<Pencil :size="13" aria-hidden="true" /></button>
           </div>
           <div class="acts">
+            <button type="button" class="btn" :aria-label="`Mark received: ${nameOf(p.from)} to you, ${formatBaht(p.amount)}`" @click="record(p)"><Check :size="15" aria-hidden="true" />Mark received</button>
             <button type="button" class="btn btn--pop" :aria-label="`Show QR for ${nameOf(p.from)} to pay ${formatBaht(p.amount)}`" @click="asking = { only: p.from }"><QrCode :size="15" aria-hidden="true" />Show QR</button>
-            <button type="button" class="btn quiet-btn" :aria-label="`Mark received: ${nameOf(p.from)} to you, ${formatBaht(p.amount)}`" @click="record(p)"><Check :size="15" aria-hidden="true" />Mark received</button>
           </div>
           <PaymentForm
             v-if="paying?.suggested?.from === p.from && paying.suggested.to === p.to" class="inline"
@@ -203,20 +203,19 @@ h3 { margin: 0; font-size: 13px; font-weight: 800; }
 .status strong { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .status.get strong { color: var(--good); }
 .status.owe strong { color: var(--bad); }
-.pay-row { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.pay-row { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .pay-row:last-child { border-bottom: 0; }
-.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .what { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 700; }
 .quiet .what { font-size: 13.5px; font-weight: 400; }
 .sum { font-size: 20px; font-variant-numeric: tabular-nums; }
 .quiet .sum { font-size: 15px; }
 .quiet .acts { justify-content: flex-end; }
 .quiet .acts .btn { flex: 0 0 auto; }
-.who-col { display: flex; flex-direction: column; align-items: flex-start; gap: 0; flex: 1; min-width: 0; }
 .acts { display: flex; gap: 8px; }
 .acts .btn { flex: 1; justify-content: center; white-space: nowrap; }
-.acts .quiet-btn { flex: 0 1 auto; }
-.link.small { min-height: 32px; padding: 0; }
+.amt { display: inline-flex; align-items: baseline; gap: 6px; min-height: 36px; padding: 0 2px; border: 0; background: none; color: inherit; font: inherit; font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; cursor: pointer; }
+.amt svg { align-self: center; color: var(--muted); }
 .acts .btn, .done .btn { min-height: 44px; font-size: 13px; }
 .more { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
 .done { display: flex; align-items: center; gap: 8px; padding: 7px 0; color: var(--muted); }
@@ -236,4 +235,5 @@ section :deep(> ul) { padding-inline: 0; }
     linear-gradient(-30deg, transparent 49%, var(--grid) 50%, transparent 51%);
   background-size: 48px 28px;
 }
+@media (max-width: 800px) { .settle { padding-bottom: 96px; } }
 </style>

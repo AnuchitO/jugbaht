@@ -97,6 +97,9 @@ function closeSheet() {
   if (sheet.value && history.state?.sheet) history.back();
   sheet.value = false;
 }
+/** While a field has the keyboard, the way back steps aside: the keyboard needs the room more. */
+const typing = ref(false);
+const isField = (el: EventTarget | null) => el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement;
 function openSettle() {
   if (phone.value && history.state?.screen === 'trip' && !history.state?.settle) history.pushState({ screen: 'trip', settle: true }, '');
   tab.value = 'settle';
@@ -548,7 +551,7 @@ function renameMember(id: string, name: string) {
             <h2>Settle up</h2>
           </div>
 
-          <div class="stage">
+          <div class="stage" @focusin="typing = isField($event.target)" @focusout="typing = false">
             <div v-if="tab === 'expenses' && trip.members.length < 2" class="blank">
               <p>Add another person first.</p>
               <button type="button" class="btn btn--pop" @click="people = 'open'">Add people</button>
@@ -579,6 +582,9 @@ function renameMember(id: string, name: string) {
         <ExpenseForm ref="form" :key="trip.id" :trip-id="trip.id" :me="me" :members="shown!.members" :editing="editing" :past="pastTitles" @save="save" @cancel="closeSheet" @remove="(id) => once(() => { removeExpense(id); closeSheet(); })" />
       </aside>
 
+      <div v-if="trip && !sheet && tab === 'settle' && !typing" class="fab">
+        <button type="button" class="btn" @click="closeSettle"><ChevronLeft :size="18" aria-hidden="true" />Back to expenses</button>
+      </div>
       <div v-if="trip && trip.members.length > 1 && !sheet && tab === 'expenses'" class="fab">
         <button type="button" class="btn btn--pop" @click="openSheet">
           <Plus :size="18" :stroke-width="3" aria-hidden="true" />Add expense
@@ -717,6 +723,7 @@ h1 { margin-right: 6px; min-width: 0; font-size: 25px; font-weight: 800; line-he
   .brand { min-width: 0; white-space: nowrap; }
   .on-home .you svg { display: none; }
   .you, .theme { min-height: 44px; }
+  .subhead .btn { display: none; }
   .you, .theme { min-width: 44px; }
   .body { display: flex; flex-direction: column; padding: 0 max(12px, env(safe-area-inset-right)) calc(90px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
 
