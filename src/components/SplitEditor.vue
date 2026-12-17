@@ -217,7 +217,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 /* One person: who, a lock, their figure, and under it the slider. */
 li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: 'who lock amt' 'slide slide slide';
 }
-.shares li { grid-template-columns: minmax(0, 1fr) 132px; grid-template-areas: 'who amt' 'slide stepper'; row-gap: 0; align-items: center; column-gap: 8px; padding: 2px 8px 0; margin: 0 -8px; border-radius: 12px; transition: background-color .12s ease; }
+.shares li { grid-template-columns: minmax(0, 1fr) auto 104px; grid-template-areas: 'who amt stepper' 'slide slide stepper'; row-gap: 0; align-items: center; column-gap: 8px; padding: 2px 8px 0; margin: 0 -8px; border-radius: 12px; transition: background-color .12s ease; }
 li.taking { background: color-mix(in srgb, var(--who) 16%, transparent); }
 .plain li { grid-template-areas: 'who amt'; grid-template-columns: minmax(0, 1fr) auto; }
 .who { grid-area: who; position: relative; display: flex; align-items: center; gap: 11px; min-width: 0; min-height: 44px; cursor: pointer; }
@@ -245,10 +245,12 @@ li.taking { background: color-mix(in srgb, var(--who) 16%, transparent); }
 .picker button:active { background: var(--green); }
 .tag.skip { background: var(--field); color: var(--muted); }
 .shares .stepper { grid-area: stepper; }
-.shares .owes { grid-area: auto; grid-column: 1 / -1; grid-row: 1; }
 .shares li { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.shares .who { grid-row: 1; grid-column: 1; }
-.shares .stepper { width: 132px; }
+.shares .owes { grid-area: amt; gap: 8px; }
+.shares .baht { min-width: 0; font-size: 16px; }
+.shares .tag { min-width: 3.6em; padding: 2px 6px; }
+.shares .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shares .stepper { width: 104px; height: auto; align-self: stretch; margin: 4px 0; }
 .shares .stepper button { flex: 1; width: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .amt, .stepper { grid-area: amt; display: inline-flex; align-items: center; height: 42px; border: 1.3px solid var(--line-strong); border-radius: 12px; background: var(--field); font-variant-numeric: tabular-nums; }
 .amt { gap: 4px; padding: 0 12px; font-weight: 700; }
