@@ -75,6 +75,25 @@ function countOf(v: number) {
   const n = v / 100;
   return n === 1 ? '1 person' : `${n === 0.5 ? '½' : n} people`;
 }
+/** Holding + or − keeps going, faster the longer it is held. */
+let repeat: ReturnType<typeof setTimeout> | undefined;
+function release() { clearTimeout(repeat); repeat = undefined; window.removeEventListener('pointerup', release); window.removeEventListener('pointercancel', release); }
+function hold(id: string, way: 1 | -1, event: PointerEvent) {
+  if (event.button > 0) return;
+  release();
+  nudge(id, way);
+  let delay = 380;
+  const again = () => {
+    repeat = setTimeout(() => { nudge(id, way); delay = Math.max(70, delay * 0.8); again(); }, delay);
+  };
+  again();
+  window.addEventListener('pointerup', release);
+  window.addEventListener('pointercancel', release);
+}
+/** A tap is handled on press; only a keyboard press (no pointer) arrives here. */
+function keyboardTap(id: string, way: 1 | -1, event: MouseEvent) {
+  if (event.detail === 0) nudge(id, way);
+}
 const nudge = (id: string, way: 1 | -1) => {
   const at = value(id) / step.value;
   change(id, (way > 0 ? Math.floor(at) + 1 : Math.ceil(at) - 1) * step.value);
@@ -118,8 +137,8 @@ function typedAmount(id: string, event: Event) {
           />
         </label>
         <span v-else class="owes">
-          <small class="tag" :class="{ skip: !value(p.id) }">{{ countOf(value(p.id)) }}</small>
-          <strong>{{ total ? formatBaht(owed.get(p.id) ?? 0) : '' }}</strong>
+          <small v-if="value(p.id) !== 100" class="tag" :class="{ skip: !value(p.id) }">{{ countOf(value(p.id)) }}</small>
+          <strong class="baht">{{ total ? formatBaht(owed.get(p.id) ?? 0) : '' }}</strong>
         </span>
 
         <template v-if="mode === 'shares'">
@@ -130,10 +149,10 @@ function typedAmount(id: string, event: Event) {
             @input="change(p.id, Number(($event.target as HTMLInputElement).value))"
           />
           <div class="stepper">
-            <button type="button" :disabled="!value(p.id)" :aria-label="`Less for ${p.name}`" @click="nudge(p.id, -1)">
+            <button type="button" :disabled="!value(p.id)" :aria-label="`Less for ${p.name}`" @pointerdown="hold(p.id, -1, $event)" @click="keyboardTap(p.id, -1, $event)" @contextmenu.prevent>
               <Minus :size="16" :stroke-width="3" aria-hidden="true" />
             </button>
-            <button type="button" :disabled="value(p.id) >= max" :aria-label="`More for ${p.name}`" @click="nudge(p.id, 1)">
+            <button type="button" :disabled="value(p.id) >= max" :aria-label="`More for ${p.name}`" @pointerdown="hold(p.id, 1, $event)" @click="keyboardTap(p.id, 1, $event)" @contextmenu.prevent>
               <Plus :size="16" :stroke-width="3" aria-hidden="true" />
             </button>
           </div>
@@ -167,13 +186,14 @@ li.taking { background: color-mix(in srgb, var(--who) 16%, transparent); }
 .lock:not(.on):active { background: var(--field); }
 
 .owes { grid-area: amt; justify-self: end; display: flex; align-items: center; gap: 10px; font-size: 17px; font-variant-numeric: tabular-nums; }
+.baht { min-width: 5.6em; text-align: right; }
 .tag { padding: 2px 9px; border-radius: 999px; background: color-mix(in srgb, var(--who) 24%, transparent); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .tag.skip { background: var(--field); color: var(--muted); }
 .shares .stepper { grid-area: stepper; }
 .shares .owes { grid-area: auto; grid-column: 1 / -1; grid-row: 1; }
 .shares .who { grid-row: 1; grid-column: 1; }
 .shares .stepper { width: 132px; }
-.shares .stepper button { flex: 1; width: auto; }
+.shares .stepper button { flex: 1; width: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .amt, .stepper { grid-area: amt; display: inline-flex; align-items: center; height: 42px; border: 1.3px solid var(--line-strong); border-radius: 12px; background: var(--field); font-variant-numeric: tabular-nums; }
 .amt { gap: 4px; padding: 0 12px; font-weight: 700; }
 .amt:focus-within, .stepper:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
