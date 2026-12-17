@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { RotateCcw, SlidersHorizontal, Trash2 } from '@lucide/vue';
 import { amountProblem, formatBaht, parseAmount } from '../domain/money';
 import { fill, rebalance, refit, type Values } from '../domain/rebalance';
 import { expenseShares, weighted } from '../domain/settle';
 import type { Expense, Member, SplitMode } from '../domain/types';
 import { colorAt } from '../colors';
+import { forTime, suggestNames } from '../domain/suggest';
 import SplitEditor from './SplitEditor.vue';
 
 const props = defineProps<{ tripId: string; members: Member[]; me?: string; editing?: Expense; past?: { title: string; at: string }[] }>();
@@ -49,49 +50,25 @@ const amountInput = useTemplateRef<HTMLInputElement>('amountInput');
 const titleInput = useTemplateRef<HTMLInputElement>('titleInput');
 const howBox = useTemplateRef<HTMLElement>('howBox');
 
-/** Meals are named by the clock: what this trip usually buys at this hour comes first. */
-const part = (hour: number) => (hour >= 5 && hour < 10 ? 'morning' : hour < 15 ? 'midday' : hour < 18 ? 'afternoon' : hour < 24 ? 'evening' : 'night');
-const STARTERS: Record<string, string[]> = {
-  morning: ['Breakfast', 'Coffee'], midday: ['Lunch', 'Coffee'], afternoon: ['Coffee', 'Snacks'],
-  evening: ['Dinner', 'Drinks'], night: ['Taxi', 'Drinks'],
-};
-const MORE = ['Taxi', 'Groceries', 'Hotel', 'Tickets', 'Fuel'];
-const ranked = computed(() => {
-  const now = part(new Date().getHours());
-  const score = new Map<string, number>();
-  for (const e of props.past ?? []) score.set(e.title, (score.get(e.title) ?? 0) + 1 + (part(new Date(e.at).getHours()) === now ? 3 : 0));
-  // A Map keeps first-seen order, so equal scores stay newest first.
-  for (const t of [...STARTERS[now]!, ...MORE]) if (!score.has(t)) score.set(t, 0);
-  return [...score].sort((a, b) => b[1] - a[1]).map(([t]) => t);
-});
+/** Read again each time naming starts, since the app can stay open from breakfast to dinner. */
+const clock = ref(new Date());
+const pastNames = computed(() => (props.past ?? []).map((e) => e.title));
 /** True while the name is only our guess, so every suggestion stays on offer. */
 const guessed = ref(false);
-const suggestions = computed(() => {
-  const typed = guessed.value ? '' : title.value.trim().toLowerCase();
-  const hits = typed
-    ? ranked.value.filter((t) => t.toLowerCase().includes(typed) && t.toLowerCase() !== typed)
-        .sort((a, b) => Number(b.toLowerCase().startsWith(typed)) - Number(a.toLowerCase().startsWith(typed)))
-    : ranked.value;
-  return hits.slice(0, 5);
-});
-
-/**
- * A web page cannot add words to the phone's own suggestion strip, so on a touch
- * screen the names sit in a bar glued to the top of the keyboard instead.
- */
-const touch = window.matchMedia('(pointer: coarse)').matches;
-const naming = ref(false);
-const lift = ref(0);
-function track() {
-  const v = window.visualViewport;
-  lift.value = v ? Math.max(0, Math.round(window.innerHeight - v.offsetTop - v.height)) : 0;
+const suggestions = computed(() => suggestNames(clock.value, pastNames.value, guessed.value ? '' : title.value));
+function startNaming() {
+  clock.value = new Date();
+  naming.value = true;
 }
-onMounted(() => { window.visualViewport?.addEventListener('resize', track); window.visualViewport?.addEventListener('scroll', track); });
-onBeforeUnmount(() => { window.visualViewport?.removeEventListener('resize', track); window.visualViewport?.removeEventListener('scroll', track); });
+
+const naming = ref(false);
 /** From the amount, straight to naming it. */
 async function toTitle() {
   // The likeliest name goes in already selected: Next accepts it, typing replaces it.
-  if (!props.editing && !title.value.trim() && ranked.value[0]) { title.value = ranked.value[0]; guessed.value = true; }
+  if (!props.editing && !title.value.trim()) {
+    title.value = forTime(new Date())[0]!;
+    guessed.value = true;
+  }
   titleInput.value?.focus();
   await nextTick();
   titleInput.value?.select();
@@ -101,7 +78,10 @@ function toSplit() {
   titleInput.value?.blur();
   howBox.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
+/** Once a name is chosen the suggestions step aside, until the name is edited. */
+const named = ref(false);
 function pick(text: string) {
+  named.value = true;
   guessed.value = false;
   title.value = text;
   toSplit();
@@ -146,6 +126,7 @@ function reset() {
   error.value = '';
   kept = {};
   guessed.value = false;
+  named.value = false;
   if (!e) restoreDraft();
   custom.value = !!e?.split || uneven.value;
   balance();
@@ -159,6 +140,7 @@ watch(() => ids().join(), (_, before) => {
   if (!ids().includes(paidBy.value)) paidBy.value = ids()[0] ?? '';
 });
 watch(() => props.editing?.id, (id) => { if (id) amountInput.value?.focus(); });
+watch(amount, () => { error.value = ''; });
 watch(() => props.me, (me) => { if (me && !props.editing) paidBy.value = me; });
 
 const satang = computed(() => parseAmount(amount.value));
@@ -340,15 +322,10 @@ function submit() {
         <input
           ref="titleInput" v-model="title" class="field" maxlength="60" placeholder="Dinner, fuel, tickets"
           enterkeyhint="next" autocomplete="off" @keydown.enter.prevent="toSplit"
-          @input="guessed = false" @focus="naming = true; track()" @blur="naming = false"
+          @input="guessed = false; named = false" @focus="startNaming" @blur="naming = false"
         />
       </label>
-      <Teleport v-if="touch" to="body">
-        <div v-if="naming && suggestions.length" class="hints dock" role="group" aria-label="Suggested names" :style="{ bottom: `${lift}px` }">
-          <button v-for="t in suggestions" :key="t" type="button" @pointerdown.prevent @click="pick(t)">{{ t }}</button>
-        </div>
-      </Teleport>
-      <div v-else-if="suggestions.length" class="hints" role="group" aria-label="Suggested names">
+      <div v-if="suggestions.length && !named" class="hints" role="group" aria-label="Suggested names">
         <!-- pointerdown is held back so the keyboard does not collapse before the tap lands. -->
         <button v-for="t in suggestions" :key="t" type="button" @pointerdown.prevent @click="pick(t)">{{ t }}</button>
       </div>
@@ -411,10 +388,8 @@ fieldset { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; bord
 .choice i { width: 9px; height: 9px; border-radius: 50%; }
 .choice input:checked + span { border-color: var(--ink); background: var(--green); box-shadow: var(--pop-shadow); font-weight: 700; }
 .choice input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
-.hints { display: flex; gap: 6px; margin-top: -4px; overflow-x: auto; scrollbar-width: none; }
-.hints button { flex: none; min-height: 30px; max-width: 100%; padding: 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 12px; font-weight: 600; }
-.hints.dock { position: fixed; left: 0; right: 0; z-index: 60; flex-wrap: nowrap; gap: 6px; margin: 0; padding: 4px 8px; scrollbar-width: none; overflow-x: auto; border-top: 1px solid var(--line-strong); background: var(--card); box-shadow: 0 -4px 14px rgb(0 0 0 / .18); }
-.hints.dock button { flex: none; min-height: 34px; padding: 0 10px; font-size: 12.5px; }
+.hints { display: flex; gap: 8px; margin-top: -6px; padding-bottom: 2px; overflow-x: auto; scrollbar-width: none; }
+.hints button { flex: none; min-height: 38px; max-width: 100%; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 13.5px; font-weight: 600; }
 .hints button:active { background: var(--green); }
 .how-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
 .reset { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 10px; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 12px; font-weight: 700; }
