@@ -8,6 +8,7 @@ import type { Expense, Member, SplitMode } from '../domain/types';
 import { colorAt } from '../colors';
 import { dayOf, localDay } from '../domain/day';
 import { forTime, suggestNames } from '../domain/suggest';
+import SplitBar from './SplitBar.vue';
 import SplitEditor from './SplitEditor.vue';
 
 const props = defineProps<{ tripId: string; members: Member[]; me?: string; editing?: Expense; past?: { title: string; at: string }[] }>();
@@ -207,6 +208,16 @@ function evenOut() {
  * changes another typed one.
  */
 let gesture: { id: string; values: Values; touched: string[]; at: number } | undefined;
+/** A divider on the bar moved money between two neighbours. Nobody else is touched. */
+const barItems = computed(() => chosen.value.filter((p) => p.included).map((p) => ({ id: p.id, name: p.name, color: p.color, value: values.value[p.id] ?? 0 })));
+function shift(a: string, b: string, next: number) {
+  error.value = '';
+  gesture = undefined;
+  custom.value = true;
+  const sum = (values.value[a] ?? 0) + (values.value[b] ?? 0);
+  values.value = { ...values.value, [a]: next, [b]: sum - next };
+  touched.value = [...touched.value.filter((t) => t !== a && t !== b), a, b];
+}
 function setValue(id: string, next: number, typed: boolean) {
   error.value = '';
   custom.value = true;
@@ -240,7 +251,7 @@ const heading = computed(() => {
 const hint = computed(() => {
   if (mode.value === 'exact' && !satang.value) return 'Enter the amount first.';
   if (left.value) return '';
-  if (!uneven.value) return mode.value === 'shares' ? 'Give someone 2 shares and they pay twice as much.' : 'Change anyone’s amount and the others adjust.';
+  if (!uneven.value) return mode.value === 'shares' ? 'Give someone 2 shares and they pay twice as much.' : 'Drag a divider, or type an amount.';
   if (!auto.value.length) return '';
   const rest = formatBaht(auto.value.reduce((sum, id) => sum + (values.value[id] ?? 0), 0));
   return auto.value.length === 1 ? `${nameOf(auto.value[0]!)} gets the remaining ${rest}.` : `The other ${auto.value.length} share the remaining ${rest}.`;
@@ -352,6 +363,7 @@ function submit() {
             <RotateCcw :size="12" aria-hidden="true" />Make even
           </button>
         </div>
+        <SplitBar v-if="satang && mode === 'exact' && barItems.length > 1" :items="barItems" :total="satang" @shift="shift" />
         <template v-if="custom">
           <div class="modes">
             <button
@@ -359,9 +371,9 @@ function submit() {
               :aria-pressed="mode === m.id" @click="setMode(m.id)"
             >{{ m.label }}</button>
           </div>
-          <p v-if="hint" class="muted note" role="status">{{ hint }}</p>
         </template>
-        <SplitEditor :mode="custom ? mode : 'equal'" :people="chosen" :values="values" :total="satang" :even="!uneven" :auto="auto" @set="setValue" @toggle="toggle" />
+        <p v-if="hint" class="muted note" role="status">{{ hint }}</p>
+        <SplitEditor :mode="custom ? mode : 'equal'" :people="chosen" :values="values" :total="satang" :even="!uneven" :auto="auto" :fixed="touched" @set="setValue" @toggle="toggle" />
       </div>
       <div class="when" role="group" aria-label="Date">
         <button type="button" :class="{ 'is-on': on === today }" :aria-pressed="on === today" @click="on = today">Today</button>
@@ -409,12 +421,12 @@ fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; bord
 .how-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
 .reset { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 10px; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 12px; font-weight: 700; }
 .reset:active { background: var(--green); }
-.modes { display: grid; grid-template-columns: repeat(2, 1fr); overflow: hidden; border: 1.3px solid var(--line-strong); border-radius: 8px; }
+.modes { margin-top: 10px; display: grid; grid-template-columns: repeat(2, 1fr); overflow: hidden; border: 1.3px solid var(--line-strong); border-radius: 8px; }
 .modes button { min-height: 34px; padding: 0 2px; border: 0; background: var(--field); font-size: 12px; }
 .modes button + button { border-left: 1px solid var(--line-strong); }
 .modes button:focus-visible { outline-offset: -4px; }
 .modes button.is-on { background: var(--green); font-weight: 800; }
-.note { padding-top: 8px; font-size: 12px; }
+.note { padding: 8px 0 6px; font-size: 12px; }
 .actions { display: flex; flex-direction: column; gap: 6px; position: sticky; bottom: 0; padding: 8px 0; margin-bottom: -8px; background: var(--card); }
 .choice span { min-height: 44px; }
 .buttons { display: flex; gap: 8px; }

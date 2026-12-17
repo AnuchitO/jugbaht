@@ -19,6 +19,7 @@ const props = defineProps<{
   even?: boolean;
   /** Whose figure is worked out from the rest rather than set by hand. */
   auto?: string[];
+  fixed?: string[];
 }>();
 const emit = defineEmits<{ set: [id: string, value: number, typed: boolean]; toggle: [id: string] }>();
 
@@ -59,17 +60,15 @@ const nudge = (id: string, way: 1 | -1) => {
 /** The small line under a name: what that figure means for them. */
 function sub(id: string): string {
   if (props.mode === 'shares') return props.total ? formatBaht(owed.value.get(id) ?? 0) : '';
-  if (props.mode === 'exact') return props.total ? `${percent(id)}%${props.auto?.includes(id) ? ' · worked out' : ''}` : '';
+  if (props.mode === 'exact') return props.total ? `${percent(id)}%${props.auto?.includes(id) ? ' · automatic' : props.fixed?.includes(id) ? ' · set by you' : ''}` : '';
   return '';
 }
-/** How much of the bill is theirs, as a bar. */
-const bar = (id: string) => (props.total ? Math.min(100, ((owed.value.get(id) ?? 0) / props.total) * 100) : 0);
 
 /** Typing a different amount in an even split is what makes it uneven. */
 function typedEven(id: string, event: Event) {
   const input = event.target as HTMLInputElement;
   const number = Number(plainNumber(input.value));
-  const was = owed.value.get(id) ?? 0;
+  const was = props.mode === 'exact' ? value(id) : owed.value.get(id) ?? 0;
   if (input.value.trim() && Number.isFinite(number) && Math.round(number * 100) !== was) change(id, Math.round(number * 100), true);
   else input.value = show(was);
 }
@@ -97,10 +96,10 @@ function typedIn(id: string, event: Event) {
 
       <template v-if="p.included">
         <!-- Pre-calculated, and still theirs to change: typing here is all it takes. -->
-        <label v-if="mode === 'equal'" class="amt">
+        <label v-if="mode === 'equal' || mode === 'exact'" class="amt">
           <span aria-hidden="true">฿</span>
           <input
-            inputmode="decimal" :value="total ? show(owed.get(p.id) ?? 0) : ''" :disabled="!total" placeholder="0"
+            inputmode="decimal" :value="total ? show(mode === 'exact' ? value(p.id) : owed.get(p.id) ?? 0) : ''" :disabled="!total" placeholder="0"
             :aria-label="`${p.name}, baht`" @focus="($event.target as HTMLInputElement).select()" @change="typedEven(p.id, $event)"
           />
         </label>
@@ -109,10 +108,9 @@ function typedIn(id: string, event: Event) {
             <Minus :size="15" :stroke-width="3" aria-hidden="true" />
           </button>
           <label>
-            <span v-if="mode === 'exact'" aria-hidden="true">฿</span>
             <input
               inputmode="decimal" :value="show(value(p.id))" :disabled="disabled"
-              :aria-label="`${p.name}, ${mode === 'exact' ? 'baht' : 'shares'}`"
+              :aria-label="`${p.name}, shares`"
               @focus="($event.target as HTMLInputElement).select()" @change="typedIn(p.id, $event)"
             />
           </label>
@@ -120,7 +118,6 @@ function typedIn(id: string, event: Event) {
             <Plus :size="15" :stroke-width="3" aria-hidden="true" />
           </button>
         </div>
-        <i v-if="mode !== 'equal' && total" class="bar" aria-hidden="true"><b :style="{ width: `${bar(p.id)}%` }" /></i>
       </template>
     </li>
   </ul>
@@ -128,11 +125,9 @@ function typedIn(id: string, event: Event) {
 
 <style scoped>
 ul { margin: 0; padding: 0; list-style: none; }
-/* One line per person: who on the left, their figure on the right, and a thin bar for their share of the bill. */
-li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 2px; padding: 6px 0 8px; }
+/* One line per person: who on the left, their figure on the right. */
+li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; padding: 3px 0; }
 .plain li { padding: 3px 0; }
-.bar { grid-column: 1 / -1; display: block; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
-.bar b { display: block; height: 100%; border-radius: 2px; background: var(--who); transition: width .15s ease; }
 
 .who { position: relative; display: flex; align-items: center; gap: 11px; min-width: 0; min-height: 44px; cursor: pointer; }
 .who input { position: absolute; opacity: 0; pointer-events: none; }
@@ -149,7 +144,7 @@ li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: cen
 .amt, .stepper { display: inline-flex; align-items: center; height: 42px; border: 1.3px solid var(--line-strong); border-radius: 12px; background: var(--field); font-variant-numeric: tabular-nums; }
 .amt { gap: 4px; padding: 0 12px; font-weight: 700; }
 .amt:focus-within, .stepper:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
-.amt span, .stepper label span { color: var(--muted); font-size: 13px; }
+.amt span, 
 .amt input, .stepper input { min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; font-weight: 800; font-variant-numeric: tabular-nums; }
 .amt input { width: 78px; text-align: right; }
 .stepper { overflow: hidden; }
