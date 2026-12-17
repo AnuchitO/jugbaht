@@ -5,7 +5,6 @@ import { formatBaht } from '../domain/money';
 import type { Payment, Trip } from '../domain/types';
 import type { Store } from '../store/trips';
 import BalanceBoard from './BalanceBoard.vue';
-import Modal from './Modal.vue';
 import PayDialog from './PayDialog.vue';
 import PaymentForm from './PaymentForm.vue';
 import SettleStage from './SettleStage.vue';
@@ -73,12 +72,27 @@ watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.va
     <header class="titlebar">
       <h2>Settle up</h2>
       <span class="tools">
-        <button type="button" class="icon-btn tool" aria-label="How each person stands" title="How each person stands" @click="view = 'stands'"><Scale :size="20" aria-hidden="true" /></button>
-        <button type="button" class="icon-btn tool" aria-label="See the debts as a picture" title="See the debts as a picture" @click="view = 'picture'"><Network :size="20" aria-hidden="true" /></button>
+        <button type="button" class="icon-btn tool" aria-label="How each person stands" title="How each person stands" :aria-pressed="view === 'stands'" :class="{ on: view === 'stands' }" @click="view = view === 'stands' ? '' : 'stands'"><Scale :size="20" aria-hidden="true" /></button>
+        <button type="button" class="icon-btn tool" aria-label="See the debts as a picture" title="See the debts as a picture" @click="view = view === 'picture' ? '' : 'picture'" :aria-pressed="view === 'picture'" :class="{ on: view === 'picture' }"><Network :size="20" aria-hidden="true" /></button>
       </span>
     </header>
 
     <p v-if="!payments.length" class="muted">{{ trip.expenses.length ? 'Everyone is square.' : 'Add an expense to see who pays whom.' }}</p>
+
+    <section v-if="view === 'stands'" class="panel" aria-labelledby="p-stands">
+      <h3 id="p-stands">How each person stands</h3>
+      <p class="muted">Tap a person to see how their number adds up.</p>
+      <BalanceBoard v-model:open="open" :trip="trip" :net="net" :me="me" @share="emit('share', $event)" />
+    </section>
+    <section v-else-if="view === 'picture'" class="panel" aria-labelledby="p-picture">
+      <h3 id="p-picture">The debts, as a picture</h3>
+      <div class="picture">
+        <SettleStage
+          :members="trip.members" :net="net" :payments="payments" :selected="selected"
+          @select="selected = $event" @rename="(id, name) => emit('rename', id, name)" @why="open = $event"
+        />
+      </div>
+    </section>
 
     <header v-if="standing && toPay.length + toReceive.length > 1" class="status" :class="standingTone">
       <span>{{ standing }}</span>
@@ -167,19 +181,6 @@ watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.va
     <PaymentForm v-if="paying && !paying.suggested" :members="trip.members" :net="net" @save="record" @cancel="paying = undefined" />
     <button v-else type="button" class="link" @click="paying = {}">Record a different payment</button>
 
-    <Modal v-if="view === 'stands'" title="How each person stands" @close="view = ''">
-      <p class="muted">Tap a person to see how their number adds up.</p>
-      <BalanceBoard v-model:open="open" :trip="trip" :net="net" :me="me" @share="emit('share', $event)" />
-    </Modal>
-    <Modal v-if="view === 'picture'" title="The debts, as a picture" @close="view = ''">
-      <div class="picture">
-        <SettleStage
-          :members="trip.members" :net="net" :payments="payments" :selected="selected"
-          @select="selected = $event" @rename="(id, name) => emit('rename', id, name)" @why="open = $event"
-        />
-      </div>
-    </Modal>
-
     <PayDialog
       v-if="asking && me" :store="store" :trip="trip.name" :me="nameOf(me)" :debts="owedToMe" :only="asking.only"
       @close="asking = undefined" @done="(m) => emit('done', m)"
@@ -214,6 +215,8 @@ h3 { margin: 0; font-size: 13px; font-weight: 800; }
 .titlebar h2 { font-size: 20px; font-weight: 800; }
 .tools { display: flex; gap: 6px; }
 .tool { width: 44px; height: 44px; }
+.tool.on { background: var(--ink); color: var(--paper); }
+.panel { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
 .done { display: flex; align-items: center; gap: 8px; padding: 7px 0; color: var(--muted); }
 .settle .pay { border: 1px solid var(--line-strong); border-radius: 10px; }
 .inline { flex-basis: 100%; }
