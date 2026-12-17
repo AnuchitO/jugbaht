@@ -37,7 +37,7 @@ const match = computed(() => (props.myName
 <style scoped>
 ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin: 0; padding: 2px; overflow: auto; list-style: none; }
 li button { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding: 8px 4px; border: 1.3px solid var(--line-strong); border-radius: 10px; background: var(--field); font-weight: 700; }
-li button.is-me { border-color: var(--ink); background: var(--green); box-shadow: var(--pop-shadow); }
+li button.is-me { border-color: var(--edge-pop); background: var(--green); box-shadow: var(--pop-shadow); }
 li span { max-width: 100%; overflow-wrap: anywhere; text-align: center; }
 li :deep(.figure) { width: 40px; height: 56px; }
 form { display: flex; gap: 6px; }

@@ -54,7 +54,7 @@ h2 { display: flex; align-items: center; gap: 9px; font-size: 15px; }
 ul { flex: 1; min-height: 0; overflow: auto; padding: 2px; }
 li + li { margin-top: 6px; }
 .trip { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 8px 10px; border: 1.3px solid var(--line); border-radius: 10px; background: var(--card); text-align: left; }
-.trip.is-on { border-color: var(--ink); box-shadow: var(--pop-shadow); }
+.trip.is-on { border-color: var(--edge-pop); box-shadow: var(--pop-shadow); }
 .trip svg { flex: none; }
 .text { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 small { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }

@@ -115,11 +115,10 @@ li { display: grid; grid-template-columns: minmax(0, 1fr) 52px auto; grid-templa
 .stepper { grid-area: step; }
 .slide { grid-area: slide; }
 .note { grid-area: pct / pct / pct / step-end; justify-self: end; }
-li + li { border-top: 1px solid var(--line); }
 
 .who { grid-area: who; position: relative; display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; cursor: pointer; }
 .who input { position: absolute; opacity: 0; pointer-events: none; }
-.box { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--who); color: #fff; }
+.box { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border: 1.5px solid var(--edge); border-radius: 6px; background: var(--who); color: #fff; }
 .who input:focus-visible + .box { outline: 2px solid var(--ink); outline-offset: 2px; }
 .out .box { background: var(--field); border-color: var(--line-strong); }
 .name { min-width: 0; overflow-wrap: anywhere; line-height: 1.2; font-weight: 700; }
@@ -151,10 +150,10 @@ li + li { border-top: 1px solid var(--line); }
 .slide:active { cursor: grabbing; }
 .slide:disabled { opacity: .45; cursor: default; }
 .slide::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--who) var(--at), var(--line-strong) var(--at)); }
-.slide::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -7px; border: 2px solid var(--ink); border-radius: 50%; background: var(--coin); box-shadow: 0 2px 0 var(--drop); }
+.slide::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -7px; border: 2px solid var(--edge); border-radius: 50%; background: var(--coin); box-shadow: 0 2px 0 var(--drop); }
 .slide::-moz-range-track { height: 8px; border-radius: 4px; background: var(--line-strong); }
 .slide::-moz-range-progress { height: 8px; border-radius: 4px; background: var(--who); }
-.slide::-moz-range-thumb { width: 18px; height: 18px; border: 2px solid var(--ink); border-radius: 50%; background: var(--coin); box-shadow: 0 2px 0 var(--drop); }
+.slide::-moz-range-thumb { width: 18px; height: 18px; border: 2px solid var(--edge); border-radius: 50%; background: var(--coin); box-shadow: 0 2px 0 var(--drop); }
 /* Evenly: nothing to adjust, so a person is one line. */
 .plain li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'who pct'; padding: 0; }
 .plain .who { flex-basis: auto; }

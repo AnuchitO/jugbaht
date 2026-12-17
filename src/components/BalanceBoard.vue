@@ -61,12 +61,12 @@ li + li { border-top: 1px solid var(--line); }
 .summary { display: block; width: 100%; padding: 12px 0 14px; border: 0; background: none; text-align: left; }
 .head { display: flex; align-items: center; gap: 10px; }
 .who { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; font-weight: 700; }
-.who i { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 1.3px solid var(--ink); }
-em { padding: 0 6px; border: 1px solid var(--ink); border-radius: 999px; font-size: 10.5px; font-style: normal; }
+.who i { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 1.3px solid var(--edge); }
+em { padding: 0 6px; border: 1px solid var(--edge); border-radius: 999px; font-size: 10.5px; font-style: normal; }
 .chevron { flex: none; transition: transform .2s; }
 [aria-expanded='true'] .chevron { transform: rotate(180deg); }
 .bar { display: block; position: relative; height: 12px; margin-top: 7px; border: 1.3px solid var(--line-strong); border-radius: 7px; background: var(--field); }
-.bar::after { content: ''; position: absolute; left: 50%; top: -4px; bottom: -4px; border-left: 1.5px solid var(--ink); }
+.bar::after { content: ''; position: absolute; left: 50%; top: -4px; bottom: -4px; border-left: 1.5px solid var(--edge); }
 .bar span { position: absolute; top: 0; bottom: 0; }
 .bar .gets { left: 50%; background: var(--good); border-radius: 0 6px 6px 0; }
 .bar .owes { right: 50%; background: var(--warn); border-radius: 6px 0 0 6px; }
@@ -77,5 +77,5 @@ th, td { padding: 6px 0; border-top: 1px dashed var(--line-strong); vertical-ali
 th { font-weight: 600; overflow-wrap: anywhere; }
 th small { display: block; font-size: 11px; font-weight: 400; }
 td { padding-left: 12px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-tfoot th, tfoot td { border-top: 1.5px solid var(--ink); font-weight: 800; }
+tfoot th, tfoot td { border-top: 1.5px solid var(--edge); font-weight: 800; }
 </style>

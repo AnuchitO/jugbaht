@@ -9,6 +9,11 @@
   --line-strong: #c6bbac;
   --ink: #1d1b18;
   --ink-2: #34302b;
+  --edge: var(--ink);
+  --edge-pop: var(--ink);
+  --rule: var(--line-strong);
+  --cta: var(--green);
+  --cta-ink: var(--ink);
   --muted: #6f6961;
   --green: #cfe3b2;
   --green-2: #b2d491;
@@ -30,26 +35,34 @@
 }
 
 :root[data-theme='dark'] {
-  --paper: #111929;
-  --paper-2: #131b2d;
-  --sheet: #141e31;
-  --card: #131d2f;
-  --field: #172238;
-  --line: #1b2841;
-  --line-strong: #293c63;
-  --ink: #dae1ef;
-  --ink-2: #bdc9e2;
-  --muted: #7e8fb0;
-  --green: #3f4c2b;
-  --green-2: #55603a;
-  --green-ink: #bae5b3;
-  --violet: #493563;
-  --orange: #5a4531;
-  --mint: #3c5c3a;
-  --bad: #ebb2ad;
-  --drop: #050403;
-  --grid: #7e8fb01f;
-  --card-shadow: inset 0 1px 0 #e2ecff0a, 0 1px 0 #0000001c, 0 10px 22px -16px #000000a1;
+  /* Depth comes from lighter surfaces, not shadows: page < card < field. */
+  --paper: #100f0e;
+  --paper-2: #161412;
+  --sheet: #1c1a17;
+  --card: #1e1c19;
+  --field: #2b2824;
+  --line: #2e2a26;
+  --line-strong: #7a7266;
+  --ink: #f3eee6;
+  --ink-2: #d8d1c5;
+  --muted: #ada596;
+  --edge: #7a7266;
+  --rule: #3a3631;
+  --edge-pop: #5fae73;
+  /* A quiet green marks what is selected; the bright mint is kept for the one main action. */
+  --green: #223a29;
+  --green-2: #2f5239;
+  --green-ink: #9fe0a8;
+  --cta: #b9e6a5;
+  --cta-ink: #11200f;
+  --violet: #3a3055;
+  --orange: #4d3a2a;
+  --mint: #2a4731;
+  --bad: #ff9f93;
+  --drop: #000;
+  --grid: #a9a1931a;
+  --pop-shadow: 0 0 0 0 transparent;
+  --card-shadow: inset 0 1px 0 #ffffff0d, 0 12px 24px -18px #000;
   color-scheme: dark;
 }
 
@@ -90,11 +103,14 @@ button:disabled { cursor: default; opacity: .45; }
   font-weight: 600;
 }
 .btn--pop {
-  background: var(--green);
-  border: 1.5px solid var(--ink);
+  background: var(--cta);
+  border: 1.5px solid var(--edge-pop);
+  color: var(--cta-ink);
   box-shadow: var(--pop-shadow);
   font-weight: 700;
 }
+:root[data-theme='dark'] .btn { border-color: var(--edge); }
+:root[data-theme='dark'] .btn--pop { border-color: transparent; box-shadow: 0 8px 20px -10px #b9e6a566; }
 .btn:not(:disabled):active { box-shadow: none; transform: translate(1px, 1.5px); }
 
 .icon-btn {
@@ -127,7 +143,7 @@ button:disabled { cursor: default; opacity: .45; }
   align-items: center;
   gap: 6px;
   padding: 2px 11px;
-  border: 1.5px solid var(--ink);
+  border: 1.5px solid var(--edge);
   border-radius: 999px;
   box-shadow: 0 1.5px 0 var(--drop);
   background: var(--field);
