@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import {
-  ChevronLeft, ChevronRight, Ellipsis, HandCoins, Link, Menu, Moon, Pencil, Plus, ReceiptText, Send, Sun, Trash2, UserRound, UserRoundCog, X,
+  ChevronLeft, ChevronRight, Ellipsis, HandCoins, Link, Menu, Moon, Pencil, Plus, Send, Sun, Trash2, UserRound, UserRoundCog, X,
 } from '@lucide/vue';
 import { balances, settle } from './domain/settle';
 import { colorAt } from './colors';
@@ -35,11 +35,8 @@ const { store } = props.app;
 const { needRefresh, updateServiceWorker } = useRegisterSW();
 const trip = computed(() => store.active());
 
-const tabs = [
-  { id: 'expenses', label: 'Expenses', icon: ReceiptText },
-  { id: 'settle', label: 'Settle up', icon: HandCoins },
-] as const;
-const tab = ref<(typeof tabs)[number]['id']>('expenses');
+/** The trip is its expenses; settling up opens over it and has a way back. */
+const tab = ref<'expenses' | 'settle'>('expenses');
 
 const net = computed(() => (trip.value ? balances(trip.value) : new Map<string, number>()));
 const payments = computed(() => settle(net.value));
@@ -100,6 +97,14 @@ function closeSheet() {
   if (sheet.value && history.state?.sheet) history.back();
   sheet.value = false;
 }
+function openSettle() {
+  if (phone.value && history.state?.screen === 'trip' && !history.state?.settle) history.pushState({ screen: 'trip', settle: true }, '');
+  tab.value = 'settle';
+}
+function closeSettle() {
+  if (history.state?.settle) history.back();
+  tab.value = 'expenses';
+}
 function onPop() {
   // A dialog belongs to the screen it was opened on.
   sharing.value = undefined;
@@ -109,6 +114,7 @@ function onPop() {
   creating.value = false;
   more.value = false;
   screen.value = history.state?.screen === 'trip' ? 'trip' : 'home';
+  tab.value = history.state?.settle ? 'settle' : 'expenses';
   sheet.value = !!history.state?.sheet;
   if (!sheet.value) editingId.value = undefined;
 }
@@ -233,7 +239,7 @@ const meName = computed(() => (me.value ? nameOf(me.value) : ''));
 
 /** Whose breakdown is open under Settle up. */
 const openPerson = ref('');
-watch(() => store.state.activeId, () => { openPerson.value = ''; });
+watch(() => store.state.activeId, () => { openPerson.value = ''; tab.value = 'expenses'; });
 
 /** Where you stand, with names: the first thing anyone opens a trip to find out. */
 const standing = computed(() => {
@@ -525,6 +531,7 @@ function renameMember(id: string, name: string) {
               </div>
             </template>
             <button v-else-if="!me && trip.members.length" type="button" class="btn" @click="choosing = true"><UserRound :size="15" aria-hidden="true" />Who are you?</button>
+            <button v-if="tab !== 'settle' && (payments.length || trip.repayments.length)" type="button" class="btn btn--pop settle-go" @click="openSettle"><HandCoins :size="16" aria-hidden="true" />Settle up</button>
           </div>
 
           <p v-if="conflicts.length" class="unsent">
@@ -536,12 +543,10 @@ function renameMember(id: string, name: string) {
             <button type="button" class="btn" @click="invite">Send them</button>
           </p>
 
-          <nav class="tabs" aria-label="Views">
-            <button
-              v-for="t in tabs" :key="t.id" type="button" :class="{ 'is-on': tab === t.id }"
-              :aria-current="tab === t.id ? 'page' : undefined" @click="tab = t.id"
-            ><component :is="t.icon" :size="16" aria-hidden="true" />{{ t.label }}</button>
-          </nav>
+          <div v-if="tab === 'settle'" class="subhead">
+            <button type="button" class="btn" @click="closeSettle"><ChevronLeft :size="16" aria-hidden="true" />Expenses</button>
+            <h2>Settle up</h2>
+          </div>
 
           <div class="stage">
             <div v-if="tab === 'expenses' && trip.members.length < 2" class="blank">
@@ -633,9 +638,10 @@ function renameMember(id: string, name: string) {
 .brand { display: flex; align-items: center; gap: 9px; margin: 0; width: 248px; font-size: 17px; font-weight: 800; }
 mark { margin-left: -9px; padding: 0 2px; color: inherit; background: linear-gradient(transparent 58%, var(--green-2) 58%); }
 .gap { flex: 1; }
-.tabs { display: flex; }
-.tabs button { display: inline-flex; flex: 1; justify-content: center; align-items: center; gap: 8px; min-height: 42px; padding: 0 10px; border: 0; border-bottom: 2.5px solid transparent; border-radius: 0; background: none; color: var(--muted); font-size: 14px; font-weight: 600; white-space: nowrap; }
-.tabs button.is-on { border-bottom-color: var(--ink); color: var(--ink); font-weight: 800; }
+.subhead { display: flex; align-items: center; gap: 12px; padding: 4px 4px 8px; }
+.subhead .btn { min-height: 44px; }
+.subhead h2 { font-size: 20px; font-weight: 800; }
+.settle-go { min-height: 44px; justify-self: end; grid-column: 2; }
 .theme { width: 38px; padding: 0; flex: none; }
 .you { flex: none; max-width: 180px; }
 .you span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -694,7 +700,6 @@ h1 { margin-right: 6px; min-width: 0; font-size: 25px; font-weight: 800; line-he
   .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 50; width: min(320px, 88vw); background: var(--paper); border-right: 1.5px solid var(--edge); visibility: hidden; transform: translateX(-105%); transition: transform .34s cubic-bezier(.2, .7, .2, 1), visibility 0s .34s; }
   .sidebar.is-open { visibility: visible; transform: none; transition: transform .34s cubic-bezier(.2, .7, .2, 1); }
   .backdrop { display: block; position: fixed; inset: 0; z-index: 45; background: #3a2c1c55; }
-  .tabs button { padding: 0 12px; }
 }
 
 @media (max-width: 800px) {
@@ -711,7 +716,6 @@ h1 { margin-right: 6px; min-width: 0; font-size: 25px; font-weight: 800; line-he
   .on-home .you span { display: inline; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .brand { min-width: 0; white-space: nowrap; }
   .on-home .you svg { display: none; }
-  .tabs button { padding: 0 4px; gap: 6px; min-height: 44px; }
   .you, .theme { min-height: 44px; }
   .you, .theme { min-width: 44px; }
   .body { display: flex; flex-direction: column; padding: 0 max(12px, env(safe-area-inset-right)) calc(90px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
