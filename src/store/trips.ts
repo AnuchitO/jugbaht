@@ -1,6 +1,7 @@
 import { reactive } from 'vue';
 import { inOrder, NAME_LIMITS, problem, replay, toTrips, type Change, type Drafts, type Op } from '../domain/ops';
 import type { Expense, Payment, Trip } from '../domain/types';
+import { normalizePhone } from '../domain/promptpay';
 import type { Repo } from './repo';
 import { changesFromV1 } from './migrate';
 import { sampleChanges, SAMPLE_ID, SAMPLE_YOU } from './sample';
@@ -70,6 +71,8 @@ export async function createStore(repo: Repo, options: Options = {}) {
     me: {} as Record<string, string>,
     /** What this device's owner last called themselves. Fills in the next new trip. */
     myName: '',
+    /** How this device's owner gets paid. Never synced, never part of a trip. */
+    pay: { phone: '', image: '' },
     /** Names only this device sees, by "tripId:memberId". Never synced. */
     nicknames: {} as Record<string, string>,
     /** For trips that have been shared: the clock of the newest change already sent. */
@@ -77,6 +80,7 @@ export async function createStore(repo: Repo, options: Options = {}) {
   });
   state.me = (await repo.getMeta<Record<string, string>>('me')) ?? {};
   state.myName = (await repo.getMeta<string>('myName')) ?? '';
+  state.pay = (await repo.getMeta<{ phone: string; image: string }>('pay')) ?? { phone: '', image: '' };
   state.sent = (await repo.getMeta<Record<string, number>>('sent')) ?? {};
   state.nicknames = (await repo.getMeta<Record<string, string>>('nicknames')) ?? {};
 
@@ -288,6 +292,17 @@ export async function createStore(repo: Repo, options: Options = {}) {
     return '';
   }
 
+  /** Where people should send you money: a Thai phone number for PromptPay, and/or a QR picture of your own. */
+  function setPay(phone: string, image: string): string {
+    const clean = phone.trim();
+    const number = clean ? normalizePhone(clean) : '';
+    if (number === null) return 'Type a Thai phone number, like 081 234 5678.';
+    if (!number && !image) return 'Add a phone number or a QR picture.';
+    state.pay = { phone: number, image };
+    save(() => repo.setMeta('pay', { phone: number, image }));
+    return '';
+  }
+
   /** A trip's history, for an invite link. The sample trip cannot be shared. */
   const invitable = (tripId: string) => (isSample(tripId) ? null : [...log.values()]
     .filter((op) => op.tripId === tripId && !op.rejected)
@@ -353,6 +368,7 @@ export async function createStore(repo: Repo, options: Options = {}) {
     nicknameOf,
     renameChoices,
     setProfile,
+    setPay,
     markSent,
     unsent,
     resolve,

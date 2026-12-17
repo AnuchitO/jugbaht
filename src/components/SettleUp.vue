@@ -1,21 +1,26 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { Check, ChevronRight, Undo2 } from '@lucide/vue';
+import { Check, ChevronRight, QrCode, Undo2 } from '@lucide/vue';
 import { formatBaht } from '../domain/money';
 import type { Payment, Trip } from '../domain/types';
+import type { Store } from '../store/trips';
 import BalanceBoard from './BalanceBoard.vue';
+import PayDialog from './PayDialog.vue';
 import PaymentForm from './PaymentForm.vue';
 import SettleStage from './SettleStage.vue';
 
-const props = defineProps<{ trip: Trip; net: Map<string, number>; payments: Payment[]; me?: string }>();
+const props = defineProps<{ trip: Trip; net: Map<string, number>; payments: Payment[]; me?: string; store: Store }>();
 const open = defineModel<string>('open', { required: true });
 const emit = defineEmits<{
-  record: [payment: Payment]; unpay: [id: string]; share: [id: string]; rename: [id: string, name: string]; people: [];
+  done: [message: string]; record: [payment: Payment]; unpay: [id: string]; share: [id: string]; rename: [id: string, name: string]; people: [];
 }>();
 
 const nameOf = (id: string) => props.trip.members.find((m) => m.id === id)?.name ?? '?';
 const who = (id: string) => (id === props.me ? 'you' : nameOf(id));
 const Who = (id: string) => (id === props.me ? 'You' : nameOf(id));
+/** Who owes you, for asking them to pay. */
+const owedToMe = computed(() => (props.me ? props.payments.filter((p) => p.to === props.me).map((p) => ({ id: p.from, name: nameOf(p.from), amount: p.amount })) : []));
+const asking = ref<{ only?: string }>();
 const owes = (p: Payment) => (p.from === props.me ? 'owe' : 'owes');
 
 /** Your own payments come first; the rest of the group's follow. */
@@ -61,6 +66,8 @@ function toggleBoard() {
   <div v-else class="settle">
     <p v-if="!payments.length" class="muted">{{ trip.expenses.length ? 'Everyone is square.' : 'Add an expense to see who pays whom.' }}</p>
 
+    <button v-if="owedToMe.length > 1" type="button" class="btn btn--pop ask" @click="asking = {}"><QrCode :size="16" aria-hidden="true" />Ask everyone to pay you</button>
+
     <section v-for="g in groups" :key="g.title">
       <button v-if="g.fold" type="button" class="fold" :aria-expanded="unfolded" @click="unfolded = !unfolded">
         <ChevronRight :size="16" aria-hidden="true" />{{ g.title }} <small>{{ g.list.length }}</small>
@@ -71,6 +78,7 @@ function toggleBoard() {
           <strong class="sum">{{ formatBaht(p.amount) }}</strong>
           <span class="acts">
             <button type="button" class="link small" :aria-label="`Other amount for ${Who(p.from)} to ${who(p.to)}`" @click="paying = { suggested: p }">Other amount</button>
+            <button v-if="p.to === me" type="button" class="btn" :aria-label="`Show QR for ${Who(p.from)} to pay ${formatBaht(p.amount)}`" @click="asking = { only: p.from }"><QrCode :size="15" aria-hidden="true" />Show QR</button>
             <button type="button" class="btn" :class="{ 'btn--pop': !g.fold }" :aria-label="`Mark paid: ${Who(p.from)} to ${who(p.to)}, ${formatBaht(p.amount)}`" @click="record(p)"><Check :size="15" aria-hidden="true" />Mark paid</button>
           </span>
           <PaymentForm
@@ -112,11 +120,16 @@ function toggleBoard() {
         @select="selected = $event" @rename="(id, name) => emit('rename', id, name)" @why="open = $event"
       />
     </div>
+    <PayDialog
+      v-if="asking && me" :store="store" :trip="trip.name" :me="nameOf(me)" :debts="owedToMe" :only="asking.only"
+      @close="asking = undefined" @done="(m) => emit('done', m)"
+    />
   </div>
 </template>
 
 <style scoped>
 .blank { margin: auto; padding: 32px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
+.ask { align-self: flex-start; min-height: 44px; }
 .settle { display: flex; flex-direction: column; gap: 14px; padding: 14px; }
 h3 { margin-bottom: 4px; font-size: 13px; font-weight: 800; }
 .pay-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 0; }

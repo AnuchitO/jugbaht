@@ -46,6 +46,21 @@ Not in version 1, but version 1 must not paint us into a corner:
 - **Non-Thai currencies**: show bank or wallet details as text and a copy button instead of a QR.
 - **Payment history** per trip: who paid whom, when.
 
+## Decisions (made with the owner)
+- Phone number only for PromptPay (no national ID).
+- Request everyone at once is in version 1. No rounding to whole baht.
+- Reminders: backlog, not now.
+- Slip attach: optional, later, with confirm paid. Friends are trusted: "I paid" without a slip is fine.
+- Non-Thai currencies: not now.
+- Payment history: keep (settlements are records).
+
+## Built in version 1
+- Phone number or own QR picture, kept on the phone only (never in a trip, never synced).
+- Show QR for one person, with an "amount in the code" switch.
+- Send as a picture through the phone's share sheet (LINE, WhatsApp, email, anything installed); saves the picture where sharing is missing.
+- Ask everyone: a list with Show QR and Send per person, plus one group picture listing everyone.
+- Not yet: the pay link (version 1 sends pictures only, which carry no phone number in a URL), confirm paid, reminders, slips.
+
 ## Open questions
 - Is national ID allowed, or phone number only? (Recommendation: phone number only at first.)
 - Should an uploaded QR be shared as an image only (it may contain account details)?

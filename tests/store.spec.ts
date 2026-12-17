@@ -239,3 +239,15 @@ describe('store', () => {
     expect(store.active()!.members.map((m) => m.slot)).toEqual([1, 2]);
   });
 });
+
+describe('how you get paid', () => {
+  it('keeps a phone number or a picture, and refuses neither', async () => {
+    const store = await createStore(memoryRepo());
+    expect(store.setPay('', '')).toMatch(/phone number or a QR/);
+    expect(store.setPay('12', '')).toMatch(/Thai phone/);
+    expect(store.setPay('081-234-5678', '')).toBe('');
+    expect(store.state.pay).toEqual({ phone: '0812345678', image: '' });
+    expect(store.setPay('', 'data:image/jpeg;base64,AA')).toBe('');
+    expect(store.state.pay.phone).toBe('');
+  });
+});

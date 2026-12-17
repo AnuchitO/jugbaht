@@ -554,9 +554,9 @@ function renameMember(id: string, name: string) {
               @edit="edit"
             />
             <SettleUp
-              v-else v-model:open="openPerson" :trip="shown!" :net="net" :payments="payments" :me="me"
+              v-else v-model:open="openPerson" :trip="shown!" :net="net" :payments="payments" :me="me" :store="store"
               @record="(p) => once(() => record(p))" @unpay="(id) => once(() => unpay(id))"
-              @share="shareSummary" @rename="renameMember" @people="people = 'open'"
+              @share="shareSummary" @rename="renameMember" @people="people = 'open'" @done="notify"
             />
           </div>
         </section>
