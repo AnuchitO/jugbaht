@@ -69,6 +69,12 @@ function sub(id: string): string {
   return '';
 }
 
+/** How many people's worth this is: 1 is one person, 2 pays double, 0 skipped it. */
+function countOf(v: number) {
+  if (!v) return 'skipped';
+  const n = v / 100;
+  return n === 1 ? '1 person' : `${n === 0.5 ? '½' : n} people`;
+}
 const nudge = (id: string, way: 1 | -1) => {
   const at = value(id) / step.value;
   change(id, (way > 0 ? Math.floor(at) + 1 : Math.ceil(at) - 1) * step.value);
@@ -111,7 +117,10 @@ function typedAmount(id: string, event: Event) {
             :aria-label="`${p.name}, baht`" @focus="($event.target as HTMLInputElement).select()" @change="typedAmount(p.id, $event)"
           />
         </label>
-        <strong v-else class="owes">{{ total ? formatBaht(owed.get(p.id) ?? 0) : '' }}</strong>
+        <span v-else class="owes">
+          <small class="tag" :class="{ skip: !value(p.id) }">{{ countOf(value(p.id)) }}</small>
+          <strong>{{ total ? formatBaht(owed.get(p.id) ?? 0) : '' }}</strong>
+        </span>
 
         <template v-if="mode === 'shares'">
           <input
@@ -121,7 +130,6 @@ function typedAmount(id: string, event: Event) {
             @input="change(p.id, Number(($event.target as HTMLInputElement).value))"
           />
           <div class="stepper">
-            <span class="portions" :aria-label="`${show(value(p.id))} portions`">{{ show(value(p.id)) }}<small>×</small></span>
             <button type="button" :disabled="!value(p.id)" :aria-label="`Less for ${p.name}`" @click="nudge(p.id, -1)">
               <Minus :size="16" :stroke-width="3" aria-hidden="true" />
             </button>
@@ -141,7 +149,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 /* One person: who, a lock, their figure, and under it the slider. */
 li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: 'who lock amt' 'slide slide slide';
 }
-.shares li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'who amt' 'slide stepper'; row-gap: 0; align-items: center; column-gap: 8px; padding: 2px 8px 0; margin: 0 -8px; border-radius: 12px; transition: background-color .12s ease; }
+.shares li { grid-template-columns: minmax(0, 1fr) 132px; grid-template-areas: 'who amt' 'slide stepper'; row-gap: 0; align-items: center; column-gap: 8px; padding: 2px 8px 0; margin: 0 -8px; border-radius: 12px; transition: background-color .12s ease; }
 li.taking { background: color-mix(in srgb, var(--who) 16%, transparent); }
 .plain li { grid-template-areas: 'who amt'; grid-template-columns: minmax(0, 1fr) auto; }
 .who { grid-area: who; position: relative; display: flex; align-items: center; gap: 11px; min-width: 0; min-height: 44px; cursor: pointer; }
@@ -158,10 +166,14 @@ li.taking { background: color-mix(in srgb, var(--who) 16%, transparent); }
 .lock.on { border-color: var(--edge-pop); background: var(--green); color: var(--green-ink); }
 .lock:not(.on):active { background: var(--field); }
 
-.owes { grid-area: amt; justify-self: end; font-size: 17px; font-variant-numeric: tabular-nums; }
+.owes { grid-area: amt; justify-self: end; display: flex; align-items: center; gap: 10px; font-size: 17px; font-variant-numeric: tabular-nums; }
+.tag { padding: 2px 9px; border-radius: 999px; background: color-mix(in srgb, var(--who) 24%, transparent); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.tag.skip { background: var(--field); color: var(--muted); }
 .shares .stepper { grid-area: stepper; }
-.portions { min-width: 44px; padding-right: 6px; text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
-.portions small { margin-left: 1px; color: var(--muted); font-weight: 600; }
+.shares .owes { grid-area: auto; grid-column: 1 / -1; grid-row: 1; }
+.shares .who { grid-row: 1; grid-column: 1; }
+.shares .stepper { width: 132px; }
+.shares .stepper button { flex: 1; width: auto; }
 .amt, .stepper { grid-area: amt; display: inline-flex; align-items: center; height: 42px; border: 1.3px solid var(--line-strong); border-radius: 12px; background: var(--field); font-variant-numeric: tabular-nums; }
 .amt { gap: 4px; padding: 0 12px; font-weight: 700; }
 .amt:focus-within, .stepper:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
