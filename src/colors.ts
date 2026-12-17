@@ -1,4 +1,5 @@
-export const COLORS = ['#2a9d8f', '#7c63d0', '#e8834d', '#d9577a', '#2f86ce', '#8c9a3c', '#d64541', '#e0a92e'];
+export const COLORS = ['#2a9d8f', '#7c63d0', '#e8834d', '#d9577a', '#2f86ce', '#8c9a3c', '#d64541', '#e0a92e',
+  '#1fb5c9', '#5fb85a', '#b455c9', '#a8704a', '#5b6bd6', '#f08fa8', '#c9b458', '#8a97a3'];
 export const colorAt = (index: number) => COLORS[index % COLORS.length]!;
 
 /** Black or white, whichever reads better on this colour: white on the yellow and orange fell to about 2:1. */

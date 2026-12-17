@@ -92,7 +92,8 @@ async function openSheet() {
     sheet.value = true;
   }
   await nextTick();
-  form.value?.focus();
+  // Editing is usually a quick fix to one share, so keep the keyboard down.
+  if (!editingId.value) form.value?.focus();
 }
 function closeSheet() {
   editingId.value = undefined;

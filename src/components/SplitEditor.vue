@@ -127,7 +127,9 @@ function closePicker() { picking.value = undefined; }
 /** Their part of the bill, as a percentage. */
 function share(id: string) {
   if (!props.total) return '';
-  const p = Math.round(((owed.value.get(id) ?? 0) / props.total) * 1000) / 10;
+  const raw = ((owed.value.get(id) ?? 0) / props.total) * 100;
+  // Whole percents read cleaner; keep a decimal only for small shares, where it matters.
+  const p = raw < 10 ? Math.round(raw * 10) / 10 : Math.round(raw);
   return `${p}%`;
 }
 /** Holding + or − keeps going, faster the longer it is held. */
@@ -254,7 +256,8 @@ li.taking { background: color-mix(in srgb, var(--who) 16%, transparent); }
 
 .owes { grid-area: amt; justify-self: end; display: flex; align-items: center; gap: 10px; font-size: 17px; font-variant-numeric: tabular-nums; }
 .baht { min-width: 5.6em; text-align: right; }
-.money { padding: 4px 2px; border: 0; background: none; color: inherit; font: inherit; font-weight: 800; cursor: text; border-bottom: 1.5px dashed var(--line-strong); }
+.money { padding: 4px 2px; border: 0; background: none; color: inherit; font: inherit; font-weight: 800; cursor: text; border-radius: 6px; }
+.money:active { background: var(--line); }
 .baht-edit { box-sizing: border-box; width: 6.2em; min-height: 38px; padding: 0 8px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--field); color: inherit; font: inherit; font-weight: 800; outline: 0; }
 .tag { border: 1px solid transparent; color: inherit; font-family: inherit; cursor: pointer; min-width: 4.4em; padding: 2px 8px; text-align: center; border-radius: 999px; background: color-mix(in srgb, var(--who) 24%, transparent); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .tag:disabled { cursor: default; }

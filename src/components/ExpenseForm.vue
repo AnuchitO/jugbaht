@@ -155,7 +155,6 @@ watch(() => ids().join(), (_, before) => {
   split.value = ids().filter((id) => split.value.includes(id) || (!uneven.value && !known.includes(id)));
   if (!ids().includes(paidBy.value)) paidBy.value = ids()[0] ?? '';
 });
-watch(() => props.editing?.id, (id) => { if (id) amountInput.value?.focus(); });
 watch(amount, () => { error.value = ''; });
 watch(() => props.me, (me) => { if (me && !props.editing) paidBy.value = me; });
 
@@ -292,11 +291,18 @@ const heading = computed(() => {
   return n === props.members.length ? `Split evenly, all ${n}` : `Split evenly, ${n} people`;
 });
 /** Says in words what happens to the people nobody has set by hand. */
+const sure = ref(false);
+let sureTimer: ReturnType<typeof setTimeout> | undefined;
+function askDelete() {
+  if (sure.value) { clearTimeout(sureTimer); sure.value = false; emit('remove', props.editing!.id); return; }
+  sure.value = true;
+  sureTimer = setTimeout(() => { sure.value = false; }, 3000);
+}
 const hint = computed(() => {
   if (mode.value === 'exact' && !satang.value) return 'Enter the amount first.';
   if (stuck.value) return 'Everyone else is locked. Unlock someone to move money.';
   if (left.value) return '';
-  if (!uneven.value) return mode.value === 'shares' ? 'Slide or tap + if someone had more.' : 'Drag a slider or type an amount.';
+  if (!uneven.value) return mode.value === 'shares' ? 'Slide, or tap + for more.' : 'Drag a slider or type an amount.';
   if (mode.value === 'shares') return 'Slide to 0 if they skipped it.';
   if (!auto.value.length) return '';
   const rest = formatBaht(auto.value.reduce((sum, id) => sum + (values.value[id] ?? 0), 0));
@@ -405,6 +411,9 @@ function submit() {
       <div ref="howBox" class="how" role="group" aria-labelledby="split-title">
         <div class="how-head">
           <span id="split-title">{{ heading }}</span>
+          <button type="button" class="reset" :class="{ gone: !uneven }" :disabled="!uneven" :tabindex="uneven ? 0 : -1" @click="evenOut">
+            <RotateCcw :size="12" aria-hidden="true" />Make even
+          </button>
         </div>
         <SplitEditor :mode="mode" :people="chosen" :values="values" :total="satang" :even="!uneven" :auto="auto" :locked="touched" :unit="unit" @set="setValue" @toggle="toggle" @lock="toggleLock" @amount="setAmount" />
       </div>
@@ -415,9 +424,6 @@ function submit() {
       </div>
       <div class="foot">
         <p class="muted note" role="status">{{ hint }}</p>
-        <button type="button" class="reset" :class="{ gone: !uneven }" :disabled="!uneven" :tabindex="uneven ? 0 : -1" @click="evenOut">
-            <RotateCcw :size="12" aria-hidden="true" />Make even
-          </button>
       </div>
       <div class="actions">
         <p v-if="left" class="left" role="status">
@@ -426,7 +432,7 @@ function submit() {
         </p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <div class="buttons">
-          <button v-if="editing" type="button" class="btn danger" :aria-label="`Delete ${editing.title}`" @click="emit('remove', editing.id)"><Trash2 :size="14" aria-hidden="true" />Delete</button>
+          <button v-if="editing" type="button" class="btn danger" :aria-label="sure ? `Confirm delete ${editing.title}` : `Delete ${editing.title}`" @click="askDelete"><Trash2 :size="14" aria-hidden="true" />{{ sure ? 'Tap again' : 'Delete' }}</button>
           <button v-if="editing" type="button" class="btn" @click="emit('cancel')">Cancel</button>
           <button type="submit" class="btn btn--pop">{{ editing ? 'Save changes' : 'Add expense' }}</button>
         </div>
@@ -457,7 +463,7 @@ fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; bord
 .when input { flex: 1; min-width: 0; padding: 0 12px; }
 .when .is-on { border-color: var(--edge-pop); background: var(--green); }
 .hints button:active { background: var(--green); }
-.how-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
+.how-head { position: sticky; top: 0; z-index: 6; padding: 4px 0; background: var(--card); display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
 .reset.gone { visibility: hidden; }
 .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: -4px; }
 .foot .note { flex: 1; min-width: 0; margin: 0; min-height: 2.8em; display: flex; align-items: center; }
