@@ -7,7 +7,7 @@ import { balances, settle } from './domain/settle';
 import { colorAt } from './colors';
 import { formatBaht } from './domain/money';
 import type { Expense, Payment } from './domain/types';
-import { isPlaceholder, type Conflict, type JoinReport } from './store/trips';
+import { isPlaceholder, type JoinReport } from './store/trips';
 import { useRegisterSW } from 'virtual:pwa-register/vue';
 import type { App } from './store/boot';
 import AppStatus from './components/AppStatus.vue';
@@ -22,7 +22,7 @@ import TripPeople from './components/TripPeople.vue';
 import ProfileDialog from './components/ProfileDialog.vue';
 import ShareDialog from './components/ShareDialog.vue';
 import WhoDialog from './components/WhoDialog.vue';
-import ConflictDialog from './components/ConflictDialog.vue';
+import HistorySheet from './components/HistorySheet.vue';
 import IncludeDialog from './components/IncludeDialog.vue';
 import Modal from './components/Modal.vue';
 import { summaryText } from './domain/breakdown';
@@ -130,15 +130,41 @@ onBeforeUnmount(() => {
 });
 
 const editingId = ref<string>();
+/** The step of the expense when the form opened: an edit says it began here, so a simultaneous edit by someone else can be merged. */
+const editingBase = ref<string>();
+/** What others did to it since this person last looked; said once inside the form. */
+const editNews = ref<ReturnType<typeof store.news>>();
+const showHistory = ref(false);
+const editSteps = computed(() => { void store.state.trips; return editingId.value ? store.history(editingId.value) : []; });
+function restoreVersion(opId: string) {
+  const id = editingId.value;
+  if (!id) return;
+  const why = store.restoreVersion(id, opId);
+  showHistory.value = false;
+  closeSheet();
+  notify(why || 'Went back to that version');
+}
+function takeBack(opId: string, field: Parameters<typeof store.restorePart>[2]) {
+  const id = editingId.value;
+  if (!id) return;
+  const why = store.restorePart(id, opId, field);
+  closeSheet();
+  notify(why || 'Put your version back');
+}
+const marks = computed(() => { void store.state.trips; void store.state.seen; return store.marks(); });
+watch(() => trip.value?.id, (id) => { if (id) store.catchUp(id); }, { immediate: true });
 const editing = computed(() => trip.value?.expenses.find((e) => e.id === editingId.value));
 function edit(id: string) {
+  editingBase.value = store.revision(id);
+  editNews.value = store.news(id);
+  store.markSeen(id);
   editingId.value = id;
   openSheet();
 }
 function save(input: Omit<Expense, 'id' | 'createdAt'>, id?: string) {
   const old = id ? trip.value?.expenses.find((e) => e.id === id) : undefined;
   const before = old && (JSON.parse(JSON.stringify(old)) as Expense);
-  const why = store.saveExpense(input, id);
+  const why = store.saveExpense(input, id, editingBase.value);
   closeSheet();
   if (why) return notify(why);
   if (!before) return notify('Expense added');
@@ -146,7 +172,7 @@ function save(input: Omit<Expense, 'id' | 'createdAt'>, id?: string) {
   notify(`Saved changes to “${input.title.trim() || 'Expense'}”`, () => {
     store.select(tripId);
     const { id: was, createdAt: _, ...rest } = before;
-    store.saveExpense(rest, was);
+    store.saveExpense(rest, was, store.revision(was));
   });
 }
 
@@ -296,10 +322,6 @@ function shareSummary(memberId?: string) {
 }
 async function invite() {
   people.value = undefined;
-  if (conflicts.value.length) {
-    deciding.value = true;
-    return notify('Decide which version is right before sending your link.');
-  }
   const { id, name } = trip.value!;
   const changes = store.unsent(id);
   const ops = store.invitable(id);
@@ -321,30 +343,7 @@ function linkSent() {
   if (sharing.value?.linkFor) store.markSent(sharing.value.linkFor);
 }
 
-/** Questions about expenses both sides changed. Kept on this device until answered. */
-const CONFLICTS = 'jugbaht:conflicts';
-function stored(): Record<string, Conflict[]> {
-  try { return JSON.parse(localStorage.getItem(CONFLICTS) ?? '{}'); } catch { return {}; }
-}
-const asked = ref<Record<string, Conflict[]>>(stored());
-function remember(tripId: string, list: Conflict[]) {
-  const next = { ...asked.value, [tripId]: list };
-  if (!list.length) delete next[tripId];
-  asked.value = next;
-  try { localStorage.setItem(CONFLICTS, JSON.stringify(next)); } catch { /* kept in memory only */ }
-}
-const conflicts = computed(() => (trip.value ? asked.value[trip.value.id] ?? [] : []));
-const deciding = ref(false);
 const broken = ref(false);
-function keep(expenseId: string, version: Expense | null) {
-  const id = store.state.activeId;
-  store.resolve(id, version, expenseId);
-  remember(id, conflicts.value.filter((c) => c.expenseId !== expenseId));
-  if (!conflicts.value.length) {
-    deciding.value = false;
-    notify('Done. Send your link so they get your choice.');
-  }
-}
 function changes(r: JoinReport) {
   const n = (count: number, one: string, many = `${one}s`) => (count ? `${count} ${count === 1 ? one : many}` : '');
   const parts = [
@@ -393,17 +392,11 @@ async function openLink() {
   const report = await accept(found);
   if (!report) return;
   showTrip();
-  if (report.conflicts.length) {
-    remember(found.trip.id, report.conflicts);
-    deciding.value = true;
-    return;
-  }
   notify(changes(report));
 }
 async function accept(found: Invite) {
   try {
     const report = await store.join(found.trip.id, found.ops);
-    if (report.conflicts.length) remember(found.trip.id, report.conflicts);
     return report;
   } catch {
     notify('Could not save the trip on this device');
@@ -537,11 +530,7 @@ function renameMember(id: string, name: string) {
             <button v-if="tab !== 'settle' && (payments.length || trip.repayments.length)" type="button" class="btn btn--pop settle-go" @click="openSettle"><HandCoins :size="16" aria-hidden="true" />Settle up</button>
           </div>
 
-          <p v-if="conflicts.length" class="unsent">
-            <span>{{ conflicts.length }} {{ conflicts.length === 1 ? 'thing needs' : 'things need' }} your decision.</span>
-            <button type="button" class="btn btn--pop" @click="deciding = true">Decide</button>
-          </p>
-          <p v-else-if="store.unsent(trip.id)" class="unsent">
+          <p v-if="store.unsent(trip.id)" class="unsent">
             <span>Your changes are only on this device.</span>
             <button type="button" class="btn" @click="invite">Send them</button>
           </p>
@@ -556,7 +545,7 @@ function renameMember(id: string, name: string) {
               <button type="button" class="btn btn--pop" @click="people = 'open'">Add people</button>
             </div>
             <ExpenseList
-              v-else-if="tab === 'expenses'" :expenses="trip.expenses" :members="shown!.members" :me="me"
+              v-else-if="tab === 'expenses'" :expenses="trip.expenses" :members="shown!.members" :me="me" :marks="marks"
               @edit="edit"
             />
             <SettleUp
@@ -578,7 +567,7 @@ function renameMember(id: string, name: string) {
 
       <aside v-if="trip" class="rail" :class="{ 'is-open': sheet }" :role="blocked ? 'dialog' : undefined" :aria-modal="blocked || undefined" aria-label="Expense form">
         <button type="button" class="btn close" @click="closeSheet"><X :size="15" aria-hidden="true" />Close</button>
-        <ExpenseForm ref="form" :key="trip.id" :trip-id="trip.id" :me="me" :members="shown!.members" :editing="editing" :past="pastTitles" @save="save" @cancel="closeSheet" @remove="(id) => once(() => { removeExpense(id); closeSheet(); })" />
+        <ExpenseForm ref="form" :key="trip.id" :trip-id="trip.id" :me="me" :members="shown!.members" :editing="editing" :past="pastTitles" :steps="editSteps" :news="editNews" @history="showHistory = true" @take="takeBack" @save="save" @cancel="closeSheet" @remove="(id) => once(() => { removeExpense(id); closeSheet(); })" />
       </aside>
 
       <div v-if="trip && !sheet && tab === 'settle' && !typing" class="fab">
@@ -601,7 +590,10 @@ function renameMember(id: string, name: string) {
       @close="sharing = undefined" @done="shared" @sent="linkSent"
     />
     <IncludeDialog v-if="including && trip" :name="nameOf(including)" :expenses="trip.expenses" @add="include" @close="including = ''" />
-    <ConflictDialog v-if="deciding && conflicts.length && !invitation && !choosing" :conflicts="conflicts" :name-of="nameOf" @keep="keep" @close="deciding = false" />
+    <HistorySheet
+      v-if="showHistory && editing" :title="editing.title" :steps="editSteps" :name-of="nameOf" :mine="store.isMine"
+      @restore="restoreVersion" @close="showHistory = false"
+    />
     <Modal v-if="deleting && trip" :title="`Delete ${trip.name}?`" @close="deleting = false">
       <p class="muted">Its expenses and payments go with it.</p>
       <button type="button" class="btn" data-first @click="deleting = false">Keep it</button>

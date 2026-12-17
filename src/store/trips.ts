@@ -20,20 +20,8 @@ interface Options {
   onSaved?: () => void;
 }
 
-export interface Conflict { expenseId: string; mine: Expense | null; theirs: Expense | null }
 export interface JoinReport {
   added: number; changed: number; removed: number; payments: number; people: number; renamed: number;
-  conflicts: Conflict[];
-}
-
-const expenseOf = (op: Op) =>
-  (op.type === 'expense.put' ? op.expense.id : op.type === 'expense.delete' || op.type === 'expense.restore' ? op.expenseId : '');
-
-function versionOf(draft: ReturnType<Drafts['get']>, expenseId: string): Expense | null {
-  const found = draft?.expenses.get(expenseId);
-  if (!found || found.deleted) return null;
-  const { deleted: _, ...expense } = found;
-  return expense;
 }
 
 const fingerprint = (e: Expense) => JSON.stringify([
@@ -319,17 +307,9 @@ export async function createStore(repo: Repo, options: Options = {}) {
     // Plain copies: a reactive proxy cannot be written to IndexedDB.
     const fresh = ops.filter((op) => !log.has(op.id)).map((op) => JSON.parse(JSON.stringify(op)) as Op);
 
-    // Changed on both sides: ops here that the link lacks, and ops in the link that are new here.
+    // Changes made on both sides are merged by the rules in domain/ops, part by part.
     const inLink = new Set(ops.map((op) => op.id));
     const localOnly = [...log.values()].filter((op) => op.tripId === tripId && !inLink.has(op.id));
-    const touched = (list: Op[]) => new Set(list.flatMap((op) => (expenseOf(op) ? [expenseOf(op)!] : [])));
-    const both = [...touched(fresh)].filter((id) => touched(localOnly).has(id));
-    const theirs = replay(ops).get(tripId);
-    const conflicts: Conflict[] = both.flatMap((expenseId) => {
-      const mine = versionOf(drafts.get(tripId), expenseId);
-      const other = versionOf(theirs, expenseId);
-      return sameExpense(mine, other) ? [] : [{ expenseId, mine, theirs: other }];
-    });
 
     const before = state.trips.find((t) => t.id === tripId);
     await merge(fresh);
@@ -340,17 +320,7 @@ export async function createStore(repo: Repo, options: Options = {}) {
     const onlyMine = localOnly.filter((op) => op.deviceId === deviceId);
     state.sent[tripId] = onlyMine.length ? Math.min(...onlyMine.map((op) => op.clock)) - 1 : lastClock(tripId);
     saveEntry('sent', tripId, state.sent[tripId]!);
-    return { ...difference(before, after), conflicts };
-  }
-
-  /** Settle a conflict: keep this version, or null to keep it deleted. */
-  function resolve(tripId: string, version: Expense | null, expenseId: string) {
-    if (!version) {
-      commit(tripId, { type: 'expense.delete', expenseId });
-      return;
-    }
-    commit(tripId, { type: 'expense.restore', expenseId });
-    commit(tripId, { type: 'expense.put', expense: JSON.parse(JSON.stringify(version)) as Expense });
+    return difference(before, after);
   }
 
   /** Add someone to earlier expenses. Only equal splits: uneven ones need a person to decide. */
@@ -440,6 +410,7 @@ export async function createStore(repo: Repo, options: Options = {}) {
     repo,
     revision,
     history,
+    isMine: (v: Version) => mineStep(state.activeId, v),
     marks,
     catchUp,
     markSeen,
@@ -455,7 +426,6 @@ export async function createStore(repo: Repo, options: Options = {}) {
     setPay,
     markSent,
     unsent,
-    resolve,
     include,
     invitable,
     join,

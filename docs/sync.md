@@ -33,15 +33,29 @@ Op shapes are the `Op` type in [`src/domain/ops.ts`](../src/domain/ops.ts). `tes
 
 ## How conflicts resolve
 
+Every `expense.put` names the step it started from (`base`, the id of the op that made the version the person was looking at). When the log is replayed in server order, an edit whose `base` is not the latest step is **concurrent**, and is merged part by part against its base:
+
+- The parts are **title**, **date**, **paid by**, and **amount + split** (kept together, since one must match the other).
+- A part the edit did not change keeps whatever is there now.
+- A part only the edit changed is taken.
+- A part both changed: the edit the server numbered later wins, and the step records what it replaced (`replaced`), so the other person can be told and can restore it.
+- If the merged expense is invalid, the later edit stands whole. An edit with no `base` is applied whole.
+
+Every step is kept in the expense's history (`historyOf` in `src/domain/ops.ts`), with who made it (`by`, a member id) and when. People can go back to any step; that is a new edit, so nothing is erased.
+
 | Two devices do this offline | Result |
 | --- | --- |
 | Add different expenses | Both kept |
+| Edit different parts of one expense | Both edits kept |
+| Edit the same part of one expense | The one the server receives last wins; the other person is told and can restore theirs |
 | Rename the same person | The name the server receives last wins; their expenses are unaffected |
-| Edit the same expense or trip name | The one the server receives last wins (whole record) |
-| Delete and edit the same expense | Deleted |
+| Edit the trip name | The one the server receives last wins |
+| Delete and edit the same expense | Deleted. The edit stays in its history as not applied, and can be brought back |
 | Remove a person, and use them in an expense | Person stays |
 | Record a payment with the same payer, receiver and amount | Recorded once, so two people logging one handover don't double it. Two separate identical handovers logged apart also merge |
 | Add two people with the same name | Both kept, the second shown as "Name (2)" |
+
+The server must validate `by` (a short string) and `base` (a short string) the same way as every other field: use `problem()` from `src/domain/ops.ts`.
 
 ## Still to decide with the backend
 

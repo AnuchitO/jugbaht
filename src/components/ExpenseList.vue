@@ -5,7 +5,7 @@ import { formatBaht } from '../domain/money';
 import { expenseShares } from '../domain/settle';
 import type { Expense, Member } from '../domain/types';
 
-const props = defineProps<{ expenses: Expense[]; members: Member[]; me?: string }>();
+const props = defineProps<{ expenses: Expense[]; members: Member[]; me?: string; marks?: Map<string, 'changed' | 'replaced'> }>();
 defineEmits<{ edit: [id: string] }>();
 
 const names = computed(() => new Map(props.members.map((m) => [m.id, m.name])));
@@ -60,9 +60,9 @@ const groups = computed(() => {
       <h3 v-if="g.day" class="day">{{ g.day }}</h3>
       <ul>
         <li v-for="e in g.items" :key="e.id">
-          <button type="button" class="open" :aria-label="`Edit ${e.title}, ${formatBaht(e.amount)}`" @click="$emit('edit', e.id)">
+          <button type="button" class="open" :aria-label="`Edit ${e.title}, ${formatBaht(e.amount)}${marks?.get(e.id) === 'replaced' ? ', part of your edit was replaced' : marks?.get(e.id) ? ', changed by someone else' : ''}`" @click="$emit('edit', e.id)">
           <span class="main">
-            <b class="what">{{ e.title }}</b>
+            <b class="what">{{ e.title }}<i v-if="marks?.get(e.id)" class="dot" :class="marks.get(e.id)" aria-hidden="true" /></b>
             <span class="sub">{{ nameOf(e.paidBy) }} paid {{ formatBaht(e.amount) }}{{ how(e) }}</span>
           </span>
           <span v-if="yours(e)" class="side" :class="yours(e)!.tone">
@@ -89,6 +89,9 @@ li + li { border-top: 1px solid var(--line); }
 .main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .what { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
 .sub { font-size: 12px; color: var(--muted); }
+/* A small dot, only when someone else changed this since you looked. Green: changed. Amber: part of your edit was replaced. */
+.dot { display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: var(--edge-pop, #4caf50); vertical-align: middle; }
+.dot.replaced { background: #e8a33a; }
 .side { display: flex; flex: none; flex-direction: column; align-items: flex-end; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .side strong { font-size: 16px; font-weight: 800; }
 .side small { font-size: 11px; font-weight: 600; color: var(--muted); }

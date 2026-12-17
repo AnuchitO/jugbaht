@@ -9,10 +9,17 @@ import type { Expense, Member, SplitMode } from '../domain/types';
 import { colorAt } from '../colors';
 import { dayOf, localDay } from '../domain/day';
 import { forTime, suggestNames } from '../domain/suggest';
+import { History } from '@lucide/vue';
+import ChangeNotice from './ChangeNotice.vue';
 import SplitEditor from './SplitEditor.vue';
+import type { Field, Version } from '../domain/ops';
 
-const props = defineProps<{ tripId: string; members: Member[]; me?: string; editing?: Expense; past?: { title: string; at: string }[] }>();
-const emit = defineEmits<{ save: [input: Omit<Expense, 'id' | 'createdAt'>, id?: string]; cancel: []; remove: [id: string] }>();
+const props = defineProps<{
+  tripId: string; members: Member[]; me?: string; editing?: Expense; past?: { title: string; at: string }[];
+  /** What others did to this expense, and how many steps its history has. */
+  steps?: Version[]; news?: { fresh: Version[]; lost: { field: Field; by: Version; was: Version }[] };
+}>();
+const emit = defineEmits<{ save: [input: Omit<Expense, 'id' | 'createdAt'>, id?: string]; cancel: []; remove: [id: string]; history: []; take: [opId: string, field: Field] }>();
 
 const title = ref('');
 const amount = ref('');
@@ -380,6 +387,7 @@ function submit() {
 <template>
   <form class="card form" novalidate @submit.prevent="submit">
     <h2>{{ editing ? 'Edit expense' : 'Add an expense' }}</h2>
+    <ChangeNotice v-if="editing && news" :steps="steps ?? []" :fresh="news.fresh" :lost="news.lost" :name-of="nameOf" @take="(opId, field) => emit('take', opId, field)" />
     <p v-if="members.length < 2" class="muted">Add at least two people to this trip first.</p>
     <template v-else>
       <label class="total">
@@ -431,6 +439,7 @@ function submit() {
           <button type="button" class="btn" @click="spread">Spread in proportion</button>
         </p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <button v-if="editing && (steps?.length ?? 0) > 1" type="button" class="past" @click="emit('history')"><History :size="14" aria-hidden="true" />History</button>
         <div class="buttons">
           <button v-if="editing" type="button" class="btn danger" :aria-label="sure ? `Confirm delete ${editing.title}` : `Delete ${editing.title}`" @click="askDelete"><Trash2 :size="14" aria-hidden="true" />{{ sure ? 'Tap again' : 'Delete' }}</button>
           <button v-if="editing" type="button" class="btn" @click="emit('cancel')">Cancel</button>
@@ -456,6 +465,7 @@ fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; bord
 .choice i { width: 9px; height: 9px; border-radius: 50%; }
 .choice input:checked + span { border-color: var(--edge-pop); background: var(--green); box-shadow: var(--pop-shadow); font-weight: 700; }
 .choice input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+.past { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 2px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .hints { display: flex; gap: 8px; margin-top: -6px; padding-bottom: 2px; overflow-x: auto; scrollbar-width: none; }
 .hints button { flex: none; min-height: 38px; max-width: 100%; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 13.5px; font-weight: 600; }
 .when { display: flex; align-items: center; gap: 8px; }

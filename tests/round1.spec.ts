@@ -52,47 +52,43 @@ describe('changes arriving by link', () => {
     await send(nok, ben, tripId);
     nok.saveExpense({ title: 'Parking', amount: 6000, paidBy: nok.active()!.members[0]!.id, splitBetween: [nok.active()!.members[0]!.id] });
     const first = await send(nok, ben, tripId);
-    expect(first).toMatchObject({ added: 1, changed: 0, removed: 0, conflicts: [] });
-    expect(await send(nok, ben, tripId)).toMatchObject({ added: 0, changed: 0, removed: 0, conflicts: [] });
+    expect(first).toMatchObject({ added: 1, changed: 0, removed: 0 });
+    expect(await send(nok, ben, tripId)).toMatchObject({ added: 0, changed: 0, removed: 0 });
   });
 
-  it('asks when both sides changed the same expense, and the answer sticks on both', async () => {
+  it('settles both sides on the same expense when each changed it', async () => {
     const { store: nok, tripId } = await setup();
     const ben = await createStore(memoryRepo());
     await send(nok, ben, tripId);
     edit(nok, 180000);
     edit(ben, 160000);
-    const report = await send(ben, nok, tripId);
-    expect(report.conflicts).toHaveLength(1);
-    const [c] = report.conflicts;
-    expect([c!.mine!.amount, c!.theirs!.amount]).toEqual([180000, 160000]);
+    await send(ben, nok, tripId);
+    await send(nok, ben, tripId);
+    expect(nok.active()!.expenses[0]!.amount).toBe(ben.active()!.expenses[0]!.amount);
+    expect([180000, 160000]).toContain(nok.active()!.expenses[0]!.amount);
+  });
 
-    nok.resolve(tripId, c!.theirs, c!.expenseId);
+  it('keeps the deletion when one side deleted what the other changed, and keeps the edit in its history', async () => {
+    const { store: nok, tripId } = await setup();
+    const ben = await createStore(memoryRepo());
+    await send(nok, ben, tripId);
+    const id = ben.active()!.expenses[0]!.id;
+    ben.deleteExpense(id);
+    edit(nok, 180000);
+    await send(ben, nok, tripId);
+    await send(nok, ben, tripId);
+    expect(nok.active()!.expenses).toHaveLength(0);
+    expect(ben.active()!.expenses).toHaveLength(0);
+    expect(nok.history(id).some((v) => !v.applied)).toBe(true);
+  });
+
+  it('applies a change that simply follows yours', async () => {
+    const { store: nok, tripId } = await setup();
+    const ben = await createStore(memoryRepo());
+    await send(nok, ben, tripId);
+    edit(ben, 160000);
+    await send(ben, nok, tripId);
     expect(nok.active()!.expenses[0]!.amount).toBe(160000);
-    const back = await send(nok, ben, tripId);
-    expect(back.conflicts).toEqual([]);
-    expect(ben.active()!.expenses[0]!.amount).toBe(160000);
-  });
-
-  it('asks when one side deleted what the other changed', async () => {
-    const { store: nok, tripId } = await setup();
-    const ben = await createStore(memoryRepo());
-    await send(nok, ben, tripId);
-    ben.deleteExpense(ben.active()!.expenses[0]!.id);
-    edit(nok, 180000);
-    const report = await send(ben, nok, tripId);
-    expect(report.conflicts).toHaveLength(1);
-    expect(report.conflicts[0]!.theirs).toBeNull();
-    nok.resolve(tripId, report.conflicts[0]!.mine, report.conflicts[0]!.expenseId);
-    expect(nok.active()!.expenses[0]!.amount).toBe(180000);
-  });
-
-  it('does not ask about a change that simply follows yours', async () => {
-    const { store: nok, tripId } = await setup();
-    const ben = await createStore(memoryRepo());
-    await send(nok, ben, tripId);
-    edit(ben, 160000);
-    expect((await send(ben, nok, tripId)).conflicts).toEqual([]);
   });
 
   it('knows when your own changes have not been sent', async () => {
