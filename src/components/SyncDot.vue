@@ -47,7 +47,11 @@ async function syncNow() {
   <div class="sync" @keydown.esc="open = false">
     <button type="button" class="hit" :aria-label="`${dot.title}. Tap for details`" :aria-expanded="open" @click="open = !open">
       <i class="dot" :class="[dot.state, ripple && (ripple.good ? 'glow good' : 'glow')]" aria-hidden="true" />
-      <template v-if="ripple">
+      <template v-if="dot.state === 'syncing'">
+        <i class="ring work" aria-hidden="true" />
+        <i class="ring work late" aria-hidden="true" />
+      </template>
+      <template v-else-if="ripple">
         <i :key="ripple.key" class="ring" :class="{ good: ripple.good }" aria-hidden="true" />
         <i :key="`${ripple.key}b`" class="ring late" :class="{ good: ripple.good }" aria-hidden="true" />
       </template>
@@ -73,10 +77,12 @@ async function syncNow() {
 .dot.synced { background: var(--good); opacity: 1; }
 .dot.glow { --glow: #8a8378; animation: glow 2s ease-in-out 2; }
 .dot.glow.good { --glow: #4caf50; }
+.dot.syncing { box-shadow: 0 0 8px 2px #e8a33a66; }
 @keyframes glow { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 9px 3px var(--glow); } }
-.dot.syncing { animation: pulse 1s ease-in-out infinite; }
+.dot.syncing { background: var(--warn); opacity: 1; animation: pulse 1s ease-in-out infinite; }
 .ring { position: absolute; left: 50%; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border: 2px solid var(--muted); border-radius: 50%; opacity: 0; pointer-events: none; animation: spread 2s cubic-bezier(.2,.6,.3,1) 2 both; }
 .ring.good { border-color: var(--good); }
+.ring.work { border-color: var(--warn); animation-iteration-count: infinite; }
 .ring.late { animation-delay: .35s; }
 @keyframes spread { 0% { transform: scale(.6); opacity: .9; } 55% { opacity: .45; } 100% { transform: scale(4.2); opacity: 0; } }
 .shade { position: fixed; inset: 0; z-index: 40; }
@@ -87,5 +93,5 @@ async function syncNow() {
 @keyframes pulse { 50% { opacity: .2; transform: scale(.7); } }
 .spin { animation: turn .9s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .dot.syncing, .dot.glow, .spin { animation: none; } .ring { animation-duration: .01s; } }
+@media (prefers-reduced-motion: reduce) { .dot.syncing, .dot.glow, .spin { animation: none; } .ring { display: none; } }
 </style>
