@@ -548,7 +548,6 @@ function renameMember(id: string, name: string) {
 
           <div v-if="tab === 'settle'" class="subhead">
             <button type="button" class="btn" @click="closeSettle"><ChevronLeft :size="16" aria-hidden="true" />Expenses</button>
-            <h2>Settle up</h2>
           </div>
 
           <div class="stage" @focusin="typing = isField($event.target)" @focusout="typing = false">
@@ -723,7 +722,7 @@ h1 { margin-right: 6px; min-width: 0; font-size: 25px; font-weight: 800; line-he
   .brand { min-width: 0; white-space: nowrap; }
   .on-home .you svg { display: none; }
   .you, .theme { min-height: 44px; }
-  .subhead .btn { display: none; }
+  .subhead { display: none; }
   .you, .theme { min-width: 44px; }
   .body { display: flex; flex-direction: column; padding: 0 max(12px, env(safe-area-inset-right)) calc(90px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
 

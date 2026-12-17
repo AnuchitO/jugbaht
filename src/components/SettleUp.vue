@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { Check, ChevronRight, Pencil, QrCode, Undo2 } from '@lucide/vue';
+import { Check, ChevronRight, Network, Pencil, QrCode, Scale, Undo2 } from '@lucide/vue';
 import { formatBaht } from '../domain/money';
 import type { Payment, Trip } from '../domain/types';
 import type { Store } from '../store/trips';
 import BalanceBoard from './BalanceBoard.vue';
+import Modal from './Modal.vue';
 import PayDialog from './PayDialog.vue';
 import PaymentForm from './PaymentForm.vue';
 import SettleStage from './SettleStage.vue';
@@ -44,13 +45,12 @@ const standingAmount = computed(() => {
   if (pay && get) return '';
   return pay || get ? formatBaht(pay || get) : '';
 });
-const more = ref(false);
 
 /** Debts that are not yours stay folded until asked for. */
 const unfolded = ref(false);
-/** How everyone stands, for when the answer to "why" is wanted. */
-const everyone = ref(false);
-watch(open, (who) => { if (who) { more.value = true; everyone.value = true; } });
+/** The two ways to look at the same debts, one tap away from the title. */
+const view = ref<'' | 'stands' | 'picture'>('');
+watch(open, (who) => { if (who) view.value = 'stands'; });
 
 /** The part-payment or free-form form, when open. */
 const paying = ref<{ suggested?: Payment }>();
@@ -60,15 +60,8 @@ function record(payment: Payment) {
   emit('record', payment);
 }
 
-const BOARD = 'jugbaht:board';
-const board = ref(false);
-try { board.value = localStorage.getItem(BOARD) === '1'; } catch { /* stays hidden */ }
 const selected = ref(0);
 watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.value = 0; });
-function toggleBoard() {
-  board.value = !board.value;
-  try { localStorage.setItem(BOARD, board.value ? '1' : '0'); } catch { /* not remembered */ }
-}
 </script>
 
 <template>
@@ -77,6 +70,14 @@ function toggleBoard() {
     <button type="button" class="btn btn--pop" @click="emit('people')">Add people</button>
   </div>
   <div v-else class="settle">
+    <header class="titlebar">
+      <h2>Settle up</h2>
+      <span class="tools">
+        <button type="button" class="icon-btn tool" aria-label="How each person stands" title="How each person stands" @click="view = 'stands'"><Scale :size="20" aria-hidden="true" /></button>
+        <button type="button" class="icon-btn tool" aria-label="See the debts as a picture" title="See the debts as a picture" @click="view = 'picture'"><Network :size="20" aria-hidden="true" /></button>
+      </span>
+    </header>
+
     <p v-if="!payments.length" class="muted">{{ trip.expenses.length ? 'Everyone is square.' : 'Add an expense to see who pays whom.' }}</p>
 
     <header v-if="standing && toPay.length + toReceive.length > 1" class="status" :class="standingTone">
@@ -163,29 +164,21 @@ function toggleBoard() {
       </ul>
     </section>
 
-    <section>
-      <button type="button" class="fold" :aria-expanded="more" @click="more = !more">
-        <ChevronRight :size="16" aria-hidden="true" />More
-      </button>
-      <div v-if="more" class="more">
-        <PaymentForm v-if="paying && !paying.suggested" :members="trip.members" :net="net" @save="record" @cancel="paying = undefined" />
-        <button v-else type="button" class="link" @click="paying = {}">Record a different payment</button>
-        <button type="button" class="fold" :aria-expanded="everyone" @click="everyone = !everyone">
-          <ChevronRight :size="16" aria-hidden="true" />How each person stands
-        </button>
-        <template v-if="everyone">
-          <p class="muted">Tap a person to see how their number adds up.</p>
-          <BalanceBoard v-model:open="open" :trip="trip" :net="net" :me="me" @share="emit('share', $event)" />
-        </template>
-        <button type="button" class="link" :aria-expanded="board" @click="toggleBoard">{{ board ? 'Hide the picture' : 'Show it as a picture' }}</button>
-        <div v-if="board" class="picture">
-          <SettleStage
-            :members="trip.members" :net="net" :payments="payments" :selected="selected"
-            @select="selected = $event" @rename="(id, name) => emit('rename', id, name)" @why="open = $event"
-          />
-        </div>
+    <PaymentForm v-if="paying && !paying.suggested" :members="trip.members" :net="net" @save="record" @cancel="paying = undefined" />
+    <button v-else type="button" class="link" @click="paying = {}">Record a different payment</button>
+
+    <Modal v-if="view === 'stands'" title="How each person stands" @close="view = ''">
+      <p class="muted">Tap a person to see how their number adds up.</p>
+      <BalanceBoard v-model:open="open" :trip="trip" :net="net" :me="me" @share="emit('share', $event)" />
+    </Modal>
+    <Modal v-if="view === 'picture'" title="The debts, as a picture" @close="view = ''">
+      <div class="picture">
+        <SettleStage
+          :members="trip.members" :net="net" :payments="payments" :selected="selected"
+          @select="selected = $event" @rename="(id, name) => emit('rename', id, name)" @why="open = $event"
+        />
       </div>
-    </section>
+    </Modal>
 
     <PayDialog
       v-if="asking && me" :store="store" :trip="trip.name" :me="nameOf(me)" :debts="owedToMe" :only="asking.only"
@@ -217,7 +210,10 @@ h3 { margin: 0; font-size: 13px; font-weight: 800; }
 .amt { display: inline-flex; align-items: baseline; gap: 6px; min-height: 36px; padding: 0 2px; border: 0; background: none; color: inherit; font: inherit; font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; cursor: pointer; }
 .amt svg { align-self: center; color: var(--muted); }
 .acts .btn, .done .btn { min-height: 44px; font-size: 13px; }
-.more { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+.titlebar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.titlebar h2 { font-size: 20px; font-weight: 800; }
+.tools { display: flex; gap: 6px; }
+.tool { width: 44px; height: 44px; }
 .done { display: flex; align-items: center; gap: 8px; padding: 7px 0; color: var(--muted); }
 .settle .pay { border: 1px solid var(--line-strong); border-radius: 10px; }
 .inline { flex-basis: 100%; }
