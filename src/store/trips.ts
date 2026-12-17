@@ -1,5 +1,5 @@
 import { reactive } from 'vue';
-import { inOrder, NAME_LIMITS, problem, replay, toTrips, type Change, type Drafts, type Op } from '../domain/ops';
+import { historyOf, inOrder, NAME_LIMITS, problem, replay, revisionOf, takePart, toTrips, type Change, type Drafts, type Field, type Op, type Version } from '../domain/ops';
 import type { Expense, Payment, Trip } from '../domain/types';
 import { normalizePhone } from '../domain/promptpay';
 import type { Repo } from './repo';
@@ -77,12 +77,15 @@ export async function createStore(repo: Repo, options: Options = {}) {
     nicknames: {} as Record<string, string>,
     /** For trips that have been shared: the clock of the newest change already sent. */
     sent: {} as Record<string, number>,
+    /** The step of each expense this device's owner has looked at, per trip. Never synced. */
+    seen: {} as Record<string, Record<string, string>>,
   });
   state.me = (await repo.getMeta<Record<string, string>>('me')) ?? {};
   state.myName = (await repo.getMeta<string>('myName')) ?? '';
   state.pay = (await repo.getMeta<{ phone: string; image: string }>('pay')) ?? { phone: '', image: '' };
   state.sent = (await repo.getMeta<Record<string, number>>('sent')) ?? {};
   state.nicknames = (await repo.getMeta<Record<string, string>>('nicknames')) ?? {};
+  state.seen = (await repo.getMeta<Record<string, Record<string, string>>>('seen')) ?? {};
 
   const isSample = (tripId: string) => drafts.get(tripId)?.sample ?? false;
   const pending = () => [...log.values()]
@@ -112,7 +115,8 @@ export async function createStore(repo: Repo, options: Options = {}) {
     // A new trip counts from everything here, which keeps trips in the order made.
     const all = change.type === 'trip.create';
     const clock = 1 + [...log.values()].reduce((max, o) => (all || o.tripId === tripId ? Math.max(max, o.clock) : max), 0);
-    return { ...change, id: opId, tripId, deviceId: deviceId!, clock, at: new Date().toISOString() };
+    const by = state.me[tripId];
+    return { ...change, id: opId, tripId, deviceId: deviceId!, ...(by ? { by } : {}), clock, at: new Date().toISOString() };
   }
 
   /** Validate, apply at once, then persist. Returns why it was refused, or ''. */
@@ -359,9 +363,89 @@ export async function createStore(repo: Repo, options: Options = {}) {
     }
   }
 
+  const mineStep = (tripId: string, v: Version) => v.deviceId === deviceId || (v.by !== undefined && v.by === state.me[tripId]);
+
+  /** The step an expense stands at now. An edit says it began here. */
+  const revision = (expenseId: string) => revisionOf(drafts, state.activeId, expenseId);
+
+  /** Everything that happened to an expense, oldest first. */
+  const history = (expenseId: string) => historyOf(drafts, state.activeId, expenseId);
+
+  /** What each expense has had happen since its owner last looked, for the quiet dot on the list. */
+  function marks(tripId = state.activeId): Map<string, 'changed' | 'replaced'> {
+    const out = new Map<string, 'changed' | 'replaced'>();
+    const seen = state.seen[tripId];
+    const trip = state.trips.find((t) => t.id === tripId);
+    if (!seen || !trip || isSample(tripId)) return out;
+    for (const e of trip.expenses) {
+      const steps = historyOf(drafts, tripId, e.id);
+      const latest = [...steps].reverse().find((v) => v.applied);
+      if (!latest || latest.opId === seen[e.id]) continue;
+      const lost = latest.replaced.some((r) => { const v = steps.find((x) => x.opId === r.opId); return !!v && mineStep(tripId, v); });
+      if (lost) out.set(e.id, 'replaced');
+      else if (!mineStep(tripId, latest)) out.set(e.id, 'changed');
+    }
+    return out;
+  }
+
+  /** The first time a trip is opened here, everything in it counts as already seen. */
+  function catchUp(tripId: string) {
+    const trip = state.trips.find((t) => t.id === tripId);
+    if (!trip || state.seen[tripId]) return;
+    state.seen[tripId] = Object.fromEntries(trip.expenses.flatMap((e) => { const r = revisionOf(drafts, tripId, e.id); return r ? [[e.id, r]] : []; }));
+    save(() => repo.setMeta('seen', JSON.parse(JSON.stringify(state.seen)))).then(() => options.onSaved?.());
+  }
+
+  function markSeen(expenseId: string, tripId = state.activeId) {
+    const r = revisionOf(drafts, tripId, expenseId);
+    if (!r || state.seen[tripId]?.[expenseId] === r) return;
+    (state.seen[tripId] ??= {})[expenseId] = r;
+    save(() => repo.setMeta('seen', JSON.parse(JSON.stringify(state.seen))));
+  }
+
+  /** What changed in an expense since it was last looked at, and which of your own edits were replaced. */
+  function news(expenseId: string, tripId = state.activeId) {
+    const steps = historyOf(drafts, tripId, expenseId);
+    const seenAt = steps.findIndex((v) => v.opId === state.seen[tripId]?.[expenseId]);
+    const fresh = state.seen[tripId] ? steps.slice(seenAt + 1).filter((v) => v.applied && !mineStep(tripId, v)) : [];
+    const lost = steps.slice(seenAt + 1).flatMap((v) => v.replaced.flatMap((r) => {
+      const was = steps.find((x) => x.opId === r.opId);
+      return was && mineStep(tripId, was) ? [{ field: r.field, by: v, was }] : [];
+    }));
+    return { fresh, lost };
+  }
+
+  /** Put an expense back to how it was at an earlier step, as a new step so nothing is erased. */
+  function restoreVersion(expenseId: string, opId: string): string {
+    const tripId = state.activeId;
+    const v = historyOf(drafts, tripId, expenseId).find((x) => x.opId === opId);
+    if (!v) return 'That version is no longer here.';
+    if (!state.trips.find((t) => t.id === tripId)?.expenses.some((e) => e.id === expenseId)) commit(tripId, { type: 'expense.restore', expenseId });
+    return commit(tripId, { type: 'expense.put', expense: JSON.parse(JSON.stringify(v.expense)) as Expense, ...(revisionOf(drafts, tripId, expenseId) ? { base: revisionOf(drafts, tripId, expenseId)! } : {}) });
+  }
+
+  /** Take back just one part of an earlier step, such as the title that someone else's edit replaced. */
+  function restorePart(expenseId: string, opId: string, field: Field): string {
+    const tripId = state.activeId;
+    const v = historyOf(drafts, tripId, expenseId).find((x) => x.opId === opId);
+    const now = state.trips.find((t) => t.id === tripId)?.expenses.find((e) => e.id === expenseId);
+    if (!v || !now) return 'That version is no longer here.';
+    const expense = JSON.parse(JSON.stringify(now)) as Expense;
+    takePart(expense, v.expense, field);
+    return commit(tripId, { type: 'expense.put', expense, base: revisionOf(drafts, tripId, expenseId)! });
+  }
+
   return {
     state,
     repo,
+    revision,
+    history,
+    marks,
+    catchUp,
+    markSeen,
+    news,
+    restoreVersion,
+    restorePart,
     me,
     setMe,
     setNickname,
@@ -445,7 +529,8 @@ export async function createStore(repo: Repo, options: Options = {}) {
       return commit(trip.id, { type: 'member.remove', memberId: id });
     },
 
-    saveExpense(input: Omit<Expense, 'id' | 'createdAt'>, id?: string) {
+    /** `base` is the step the person was looking at when they began, so an edit made at the same time as someone else's can be merged. */
+    saveExpense(input: Omit<Expense, 'id' | 'createdAt'>, id?: string, base?: string) {
       const old = active()?.expenses.find((e) => e.id === id);
       const expense: Expense = {
         ...input,
@@ -455,7 +540,7 @@ export async function createStore(repo: Repo, options: Options = {}) {
         id: id ?? uid(),
         createdAt: old?.createdAt ?? new Date().toISOString(),
       };
-      return commit(state.activeId, { type: 'expense.put', expense });
+      return commit(state.activeId, { type: 'expense.put', expense, ...(base && id ? { base } : {}) });
     },
 
     deleteExpense(id: string) {

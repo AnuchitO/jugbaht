@@ -38,7 +38,7 @@ const short = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length 
 function isOp(value: unknown): value is Op {
   const op = value as Op;
   return !!op && short(op.id) && short(op.tripId) && short(op.deviceId) && short(op.type) && short(op.at)
-    && Number.isSafeInteger(op.clock) && op.clock >= 0 && op.clock < 1e12;
+    && (op.by === undefined || short(op.by)) && Number.isSafeInteger(op.clock) && op.clock >= 0 && op.clock < 1e12;
 }
 
 /** Null when the link is damaged or is not an invite. Anyone can write a link, so trust nothing. */
