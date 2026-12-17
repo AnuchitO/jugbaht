@@ -649,7 +649,7 @@ mark { margin-left: -9px; padding: 0 2px; color: inherit; background: linear-gra
 .backdrop { display: none; }
 
 .sheet { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; padding: 12px; background: var(--sheet); }
-.title { display: flex; align-items: center; gap: 4px; min-width: 0; padding-left: 4px; }
+.title { position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; padding-left: 4px; }
 .title h1 { flex: 0 1 auto; }
 .more { position: relative; flex: none; margin-left: auto; }
 .more > .icon-btn { display: grid; place-items: center; width: 44px; height: 44px; }

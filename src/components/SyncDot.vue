@@ -66,7 +66,8 @@ async function syncNow() {
 </template>
 
 <style scoped>
-.sync { position: relative; flex: none; }
+/* No positioning here: the card lines up with the right edge of the title row, within thumb reach. */
+.sync { flex: none; }
 .hit { position: relative; display: grid; place-items: center; width: 36px; height: 44px; border: 0; background: none; cursor: pointer; }
 .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--muted); opacity: .75; transition: background-color .3s, opacity .3s; }
 .dot.synced { background: var(--good); opacity: 1; }
@@ -76,8 +77,9 @@ async function syncNow() {
 .ring.late { animation-delay: .18s; }
 @keyframes spread { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(3.6); opacity: 0; } }
 .shade { position: fixed; inset: 0; z-index: 40; }
-.tip { position: absolute; z-index: 41; top: calc(100% + 2px); right: -44px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: min(300px, calc(100vw - 24px)); padding: 14px; }
+.tip { position: absolute; z-index: 41; top: calc(100% + 2px); right: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: min(300px, calc(100vw - 24px)); padding: 14px; }
 .head { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; }
+.tip .btn { align-self: flex-end; }
 .body { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
 @keyframes pulse { 50% { opacity: .2; transform: scale(.7); } }
 .spin { animation: turn .9s linear infinite; }
