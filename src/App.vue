@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import {
-  ChevronLeft, Ellipsis, HandCoins, Link, Menu, Moon, Pencil, Plus, ReceiptText, Send, Sun, Trash2, UserRound, UserRoundCog, X,
+  ChevronLeft, ChevronRight, Ellipsis, HandCoins, Link, Menu, Moon, Pencil, Plus, ReceiptText, Send, Sun, Trash2, UserRound, UserRoundCog, X,
 } from '@lucide/vue';
 import { balances, settle } from './domain/settle';
+import { colorAt } from './colors';
 import { formatBaht } from './domain/money';
 import type { Expense, Payment } from './domain/types';
 import { isPlaceholder, type Conflict, type JoinReport } from './store/trips';
@@ -12,12 +13,12 @@ import type { App } from './store/boot';
 import AppStatus from './components/AppStatus.vue';
 import TripSidebar from './components/TripSidebar.vue';
 import SettleUp from './components/SettleUp.vue';
-import { colorAt } from './colors';
 import { SAMPLE_ID } from './store/sample';
 import ExpenseForm from './components/ExpenseForm.vue';
 import ExpenseList from './components/ExpenseList.vue';
 import NewTripForm from './components/NewTripForm.vue';
 import PeopleSheet from './components/PeopleSheet.vue';
+import TripPeople from './components/TripPeople.vue';
 import ProfileDialog from './components/ProfileDialog.vue';
 import ShareDialog from './components/ShareDialog.vue';
 import WhoDialog from './components/WhoDialog.vue';
@@ -263,6 +264,11 @@ function pickMore(action: () => void) {
 const creating = ref(false);
 /** The people sheet: 'new' straight after creating a trip. */
 const people = ref<'new' | 'open'>();
+/** The person to land on when the list opens from their chip. */
+const focusPerson = ref<string>();
+function nameThem(id: string) { focusPerson.value = id; people.value = 'open'; }
+/** Straight to the "Add someone" box. */
+function addPerson() { focusPerson.value = '+add'; people.value = 'open'; }
 const profile = ref(false);
 function created() {
   creating.value = false;
@@ -447,7 +453,7 @@ async function addMe(name: string) {
 const theme = ref(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
 watch(theme, (value) => {
   document.documentElement.dataset.theme = value;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', value === 'dark' ? '#111929' : '#f4ebe0');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', value === 'dark' ? '#121110' : '#f4ebe0');
 }, { immediate: true });
 function toggleTheme() {
   theme.value = theme.value === 'dark' ? 'light' : 'dark';
@@ -508,27 +514,18 @@ function renameMember(id: string, name: string) {
             </template>
           </div>
 
-          <div class="crew">
-            <button type="button" class="crew-list" :aria-label="`${trip.members.length} ${trip.members.length === 1 ? 'person' : 'people'} on this trip. Open the list`" @click="people = 'open'">
-              <span v-for="(m, i) in shown!.members" :key="m.id" class="who" :class="{ me: m.id === me }">
-                <i :style="{ background: colorAt(m.slot ?? i) }" aria-hidden="true">{{ [...m.name][0] }}</i>
-                <span class="names"><b>{{ m.name }}</b><em v-if="m.realName || m.username">{{ [m.realName, m.username && `@${m.username}`].filter(Boolean).join(' · ') }}</em></span><small v-if="m.id === me">you</small>
-              </span>
-              <span class="who add"><Plus :size="14" aria-hidden="true" />Add</span>
-            </button>
-          </div>
+          <TripPeople :key="trip.id" :members="shown!.members" :me="me" :spent="total" @person="nameThem" @add="addPerson" @open="people = 'open'" />
 
           <div class="standing">
-            <template v-if="standing">
+            <template v-if="standing && tab !== 'settle'">
               <div class="said" :class="standing.tone">
                 <span>{{ standing.text }}</span>
                 <strong v-if="standing.amount">{{ standing.amount }}</strong>
                 <small v-if="standing.detail" class="muted">{{ standing.detail }}</small>
               </div>
-              <button v-if="standing.amount && tab !== 'settle'" type="button" class="btn" @click="tab = 'settle'">Settle</button>
+              <button v-if="standing.amount" type="button" class="btn" @click="tab = 'settle'">Settle</button>
             </template>
             <button v-else-if="!me && trip.members.length" type="button" class="btn" @click="choosing = true"><UserRound :size="15" aria-hidden="true" />Who are you?</button>
-            <p class="muted total">Trip total {{ formatBaht(total) }}</p>
           </div>
 
           <p v-if="conflicts.length" class="unsent">
@@ -588,7 +585,7 @@ function renameMember(id: string, name: string) {
     <Modal v-if="creating" title="New trip" @close="creating = false">
       <NewTripForm :store="store" @created="created" />
     </Modal>
-    <PeopleSheet v-if="people" :store="store" :fresh="people === 'new'" @close="people = undefined" @invite="invite" @added="offerInclude" />
+    <PeopleSheet v-if="people" :store="store" :net="net" :focus="focusPerson" :fresh="people === 'new'" @close="people = undefined; focusPerson = undefined" @invite="invite" @added="offerInclude" />
     <ProfileDialog v-if="profile" :store="store" @close="profile = false" @saved="(name) => { profile = false; notify(`You are ${name}`); }" />
     <ShareDialog
       v-if="sharing" :title="sharing.title" :text="sharing.text" :detail="sharing.detail" :note="sharing.note"
@@ -633,13 +630,13 @@ function renameMember(id: string, name: string) {
 <style scoped>
 .app { display: flex; flex-direction: column; height: 100dvh; }
 
-.top { display: flex; align-items: center; gap: 14px; flex: none; height: 62px; padding: 0 18px; border-bottom: 1px solid var(--line); }
+.top { display: flex; align-items: center; gap: 14px; flex: none; height: 62px; padding: 0 18px; }
 .brand { display: flex; align-items: center; gap: 9px; margin: 0; width: 248px; font-size: 17px; font-weight: 800; }
 mark { margin-left: -9px; padding: 0 2px; color: inherit; background: linear-gradient(transparent 58%, var(--green-2) 58%); }
 .gap { flex: 1; }
-.tabs { display: flex; gap: 6px; }
-.tabs button { display: inline-flex; flex: 1; justify-content: center; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px; border: 1.5px solid transparent; border-radius: 8px; background: none; color: var(--ink-2); font-size: 14px; font-weight: 600; white-space: nowrap; }
-.tabs button.is-on { border-color: var(--ink); background: var(--green); box-shadow: var(--pop-shadow); color: var(--ink); }
+.tabs { display: flex; }
+.tabs button { display: inline-flex; flex: 1; justify-content: center; align-items: center; gap: 8px; min-height: 42px; padding: 0 10px; border: 0; border-bottom: 2.5px solid transparent; border-radius: 0; background: none; color: var(--muted); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.tabs button.is-on { border-bottom-color: var(--ink); color: var(--ink); font-weight: 800; }
 .theme { width: 38px; padding: 0; flex: none; }
 .you { flex: none; max-width: 180px; }
 .you span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -657,7 +654,7 @@ mark { margin-left: -9px; padding: 0 2px; color: inherit; background: linear-gra
 .more { position: relative; flex: none; }
 .more > .icon-btn { display: grid; place-items: center; width: 44px; height: 44px; }
 .more-shade { position: fixed; inset: 0; z-index: 34; }
-.more-list { position: absolute; top: calc(100% + 4px); right: 0; z-index: 35; display: flex; flex-direction: column; width: min(270px, calc(100vw - 48px)); padding: 6px; border: 1.5px solid var(--ink); background: var(--field); box-shadow: var(--pop-shadow), 0 12px 30px -12px #0006; }
+.more-list { position: absolute; top: calc(100% + 4px); right: 0; z-index: 35; display: flex; flex-direction: column; width: min(270px, calc(100vw - 48px)); padding: 6px; border: 1.5px solid var(--edge); background: var(--field); box-shadow: var(--pop-shadow), 0 12px 30px -12px #0006; }
 .more-list button { display: flex; align-items: center; gap: 11px; min-height: 46px; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
 .more-list button:hover:not(:disabled), .more-list button:focus-visible { background: var(--paper-2); }
 .more-list button:disabled { opacity: .4; cursor: default; }
@@ -667,18 +664,6 @@ mark { margin-left: -9px; padding: 0 2px; color: inherit; background: linear-gra
 .more-list .bad { color: var(--bad); }
 h1 { margin-right: 6px; min-width: 0; font-size: 25px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
 .rename { display: flex; gap: 8px; flex: 1; }
-.crew { min-width: 0; }
-.crew-list { display: flex; gap: 6px; width: 100%; padding: 2px 1px 4px; overflow-x: auto; scrollbar-width: none; border: 0; background: none; text-align: left; cursor: pointer; }
-.names { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
-.names b { font-weight: 700; overflow-wrap: anywhere; }
-.names em { font-style: normal; font-size: 10.5px; font-weight: 500; color: var(--muted); }
-.who.me .names em { color: inherit; opacity: .75; }
-.who { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px 0 4px; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 13px; font-weight: 600; }
-.who i { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font-style: normal; font-size: 13px; font-weight: 800; text-shadow: 0 1px 1px rgba(0,0,0,.35); }
-.who small { font-weight: 800; color: var(--green-ink); }
-.who.me { border-color: var(--ink); background: var(--green); box-shadow: var(--pop-shadow); }
-.who.me small { color: inherit; }
-.who.add { padding-left: 10px; color: var(--muted); font-weight: 500; border-style: dashed; }
 .standing { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 2px 12px; padding: 0 4px; }
 .standing > .btn { min-height: 44px; justify-self: start; }
 .said { display: flex; flex-direction: column; min-width: 0; }
@@ -687,13 +672,12 @@ h1 { margin-right: 6px; min-width: 0; font-size: 25px; font-weight: 800; line-he
 .said.good strong { color: var(--green-ink); }
 .said.warn strong { color: var(--bad); }
 .said small { font-size: 11.5px; }
-.total { grid-column: 1 / -1; margin: 0; font-size: 12px; }
 .stage { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--paper-2); }
 .stage > * { flex: none; }
 
 .start { display: flex; flex: none; flex-direction: column; gap: 12px; width: min(420px, 100%); margin: 40px auto; padding: 24px; }
 
-.update { position: fixed; right: 14px; bottom: 14px; z-index: 55; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; border: 1.5px solid var(--ink); font-weight: 700; }
+.update { position: fixed; right: 14px; bottom: 14px; z-index: 55; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; border: 1.5px solid var(--edge); font-weight: 700; }
 .toast-slot { position: fixed; left: 0; right: 0; bottom: calc(88px + env(safe-area-inset-bottom)); display: flex; flex-direction: column-reverse; align-items: center; gap: 6px; pointer-events: none; z-index: 60; }
 .toast.undo { width: min(420px, calc(100vw - 24px)); min-height: 48px; padding: 0 4px 0 14px; }
 .toast.undo .btn { min-height: 38px; }
@@ -701,14 +685,14 @@ h1 { margin-right: 6px; min-width: 0; font-size: 25px; font-weight: 800; line-he
 @media (min-width: 801px) { .toast-slot { flex-direction: column; align-items: flex-end; bottom: auto; top: 68px; right: 14px; left: auto; } .toast.undo { width: min(340px, calc(100vw - 28px)); } }
 .unsent { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 8px 12px; border: 1.3px solid var(--warn); border-radius: 10px; font-weight: 700; }
 .blank { margin: auto; padding: 32px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
-.toast { display: flex; align-items: center; gap: 14px; margin: 0 12px; padding: 9px 9px 9px 16px; min-height: 52px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--field); box-shadow: var(--pop-shadow), 0 12px 30px -12px #0006; font-weight: 700; pointer-events: auto; }
+.toast { display: flex; align-items: center; gap: 14px; margin: 0 12px; padding: 9px 9px 9px 16px; min-height: 52px; border: 1.5px solid var(--edge); border-radius: 10px; background: var(--field); box-shadow: var(--pop-shadow), 0 12px 30px -12px #0006; font-weight: 700; pointer-events: auto; }
 .toast span { padding-right: 6px; }
 
 @media (max-width: 1140px) {
   .body { grid-template-columns: minmax(0, 1fr) 320px; padding-left: 12px; }
   .menu { display: inline-grid; }
   .brand { width: auto; }
-  .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 50; width: min(320px, 88vw); background: var(--paper); border-right: 1.5px solid var(--ink); visibility: hidden; transform: translateX(-105%); transition: transform .34s cubic-bezier(.2, .7, .2, 1), visibility 0s .34s; }
+  .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 50; width: min(320px, 88vw); background: var(--paper); border-right: 1.5px solid var(--edge); visibility: hidden; transform: translateX(-105%); transition: transform .34s cubic-bezier(.2, .7, .2, 1), visibility 0s .34s; }
   .sidebar.is-open { visibility: visible; transform: none; transition: transform .34s cubic-bezier(.2, .7, .2, 1); }
   .backdrop { display: block; position: fixed; inset: 0; z-index: 45; background: #3a2c1c55; }
   .tabs button { padding: 0 12px; }
@@ -739,15 +723,16 @@ h1 { margin-right: 6px; min-width: 0; font-size: 25px; font-weight: 800; line-he
   .sidebar :deep(.side) { height: auto; padding: 14px 0; }
 
   .main { flex: none; padding-bottom: 0; }
-  .sheet { flex: none; }
-  .stage { overflow: hidden; }
+  /* One trip fills the screen: no card around it, and no box around the list's box. */
+  .sheet { flex: none; padding: 0; border: 0; background: none; box-shadow: none; }
+  .stage { overflow: visible; border: 0; background: none; }
 
   /* The expense form opens over the trip. */
   .rail { display: none; }
-  .rail.is-open { display: flex; flex-direction: column; gap: 10px; position: fixed; inset: 0; z-index: 40; overflow: auto; overscroll-behavior: contain; padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); background: var(--paper); }
+  .rail.is-open { display: flex; flex-direction: column; gap: 10px; position: fixed; inset: 0; z-index: 40; overflow: auto; overscroll-behavior: contain; padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) calc(max(12px, env(safe-area-inset-bottom)) + var(--kb, 0px)) max(12px, env(safe-area-inset-left)); background: var(--paper); }
   .close { display: inline-flex; align-self: flex-end; flex: none; }
   .rail :deep(.form) { flex: none; }
-  .on-trip .fab { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; padding: 10px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); border-top: 1px solid var(--line); background: var(--paper); }
+  .on-trip .fab { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; padding: 10px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); background: var(--paper); box-shadow: 0 -10px 14px -10px rgb(0 0 0 / .28); }
   .fab .btn { width: 100%; justify-content: center; min-height: 50px; font-size: 15px; }
   .update { bottom: 84px; }
 }
