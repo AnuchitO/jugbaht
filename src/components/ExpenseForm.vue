@@ -477,6 +477,7 @@ fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; bord
 .note { min-height: 1.5em; padding: 2px 0 4px; font-size: 12px; }
 .actions { display: flex; flex-direction: column; gap: 6px; position: sticky; bottom: 0; padding: 8px 0; margin-bottom: -8px; background: var(--card); }
 .choice span { min-height: 44px; }
+.buttons .btn { white-space: nowrap; }
 .buttons { display: flex; gap: 8px; }
 @media (pointer: coarse), (max-width: 800px) {
   .form .field { min-height: 44px; }
