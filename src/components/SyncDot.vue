@@ -22,7 +22,7 @@ const ripple = ref<{ key: number; good: boolean } | null>(null);
 let rings = 0;
 function burst(good: boolean) {
   ripple.value = { key: ++rings, good };
-  setTimeout(() => { if (ripple.value?.key === rings) ripple.value = null; }, 1400);
+  setTimeout(() => { if (ripple.value?.key === rings) ripple.value = null; }, 2600);
 }
 // A sync that finishes by itself while the page is open gets the same green ripple.
 watch(() => real.value.state, (now, was) => { if (now === 'synced' && was !== 'synced' && !trying.value) burst(true); });
@@ -72,10 +72,10 @@ async function syncNow() {
 .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--muted); opacity: .75; transition: background-color .3s, opacity .3s; }
 .dot.synced { background: var(--good); opacity: 1; }
 .dot.syncing { animation: pulse 1s ease-in-out infinite; }
-.ring { position: absolute; left: 50%; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border: 2px solid var(--muted); border-radius: 50%; opacity: 0; pointer-events: none; animation: spread 1s ease-out forwards; }
+.ring { position: absolute; left: 50%; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border: 2px solid var(--muted); border-radius: 50%; opacity: 0; pointer-events: none; animation: spread 2s cubic-bezier(.2,.6,.3,1) forwards; }
 .ring.good { border-color: var(--good); }
-.ring.late { animation-delay: .18s; }
-@keyframes spread { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(3.6); opacity: 0; } }
+.ring.late { animation-delay: .35s; }
+@keyframes spread { 0% { transform: scale(.6); opacity: .9; } 55% { opacity: .45; } 100% { transform: scale(4.2); opacity: 0; } }
 .shade { position: fixed; inset: 0; z-index: 40; }
 .tip { position: absolute; z-index: 41; top: calc(100% + 2px); right: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: min(300px, calc(100vw - 24px)); padding: 14px; }
 .head { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; }
