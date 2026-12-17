@@ -14,12 +14,13 @@ const real = computed(() => syncDot({ status: props.app.sync.status.value, onlin
 const MIN_BUSY_MS = 1600;
 const trying = ref(false);
 const dot = computed(() => (trying.value
-  ? { state: 'syncing' as const, title: 'Syncing…', text: 'Sending and fetching the latest changes. You can close this and carry on.', refresh: false }
+  ? { state: 'syncing' as const, title: 'Syncing…', text: 'Sending and fetching the latest changes. Carry on, the dot shows when it is done.', refresh: false }
   : real.value));
 
 async function syncNow() {
   if (trying.value) return;
   trying.value = true;
+  open.value = false; // the dot shows the work; no need to wait with the card open
   const started = Date.now();
   props.app.sync.now();
   // Stay "working" for the minimum, and for as long as a real sync is still running.
@@ -54,12 +55,12 @@ async function syncNow() {
 .hit { display: grid; place-items: center; width: 36px; height: 44px; border: 0; background: none; cursor: pointer; }
 .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--muted); opacity: .75; transition: background-color .3s, opacity .3s; }
 .dot.synced { background: var(--good); opacity: 1; }
-.dot.syncing { animation: pulse 1.2s ease-in-out infinite; }
+.dot.syncing { animation: pulse 1s ease-in-out infinite; }
 .shade { position: fixed; inset: 0; z-index: 40; }
 .tip { position: absolute; z-index: 41; top: calc(100% + 2px); right: -44px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: min(300px, calc(100vw - 24px)); padding: 14px; }
 .head { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; }
 .body { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
-@keyframes pulse { 50% { opacity: .25; } }
+@keyframes pulse { 50% { opacity: .2; transform: scale(.7); } }
 .spin { animation: turn .9s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .dot.syncing, .spin { animation: none; } }
