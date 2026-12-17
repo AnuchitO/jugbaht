@@ -371,9 +371,9 @@ function submit() {
         <SplitEditor :mode="mode" :people="chosen" :values="values" :total="satang" :even="!uneven" :auto="auto" :locked="touched" @set="setValue" @toggle="toggle" @lock="toggleLock" />
       </div>
       <div class="when" role="group" aria-label="Date">
+        <input v-model="on" type="date" :max="today" class="field" :class="{ 'is-on': on !== today && on !== yesterday }" aria-label="Another day" />
         <button type="button" :class="{ 'is-on': on === today }" :aria-pressed="on === today" @click="on = today">Today</button>
         <button type="button" :class="{ 'is-on': on === yesterday }" :aria-pressed="on === yesterday" @click="on = yesterday">Yesterday</button>
-        <input v-model="on" type="date" :max="today" class="field" :class="{ 'is-on': on !== today && on !== yesterday }" aria-label="Another day" />
       </div>
       <div class="actions">
         <p v-if="left" class="left" role="status">
