@@ -523,7 +523,6 @@ function renameMember(id: string, name: string) {
                 <strong v-if="standing.amount">{{ standing.amount }}</strong>
                 <small v-if="standing.detail" class="muted">{{ standing.detail }}</small>
               </div>
-              <button v-if="standing.amount" type="button" class="btn" @click="tab = 'settle'">Settle</button>
             </template>
             <button v-else-if="!me && trip.members.length" type="button" class="btn" @click="choosing = true"><UserRound :size="15" aria-hidden="true" />Who are you?</button>
           </div>
