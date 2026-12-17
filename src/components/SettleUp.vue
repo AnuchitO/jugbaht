@@ -30,6 +30,9 @@ const groups = computed(() => {
 
 /** Debts that are not yours stay folded until asked for. */
 const unfolded = ref(false);
+/** How everyone stands, for when the answer to "why" is wanted. */
+const everyone = ref(false);
+watch(open, (who) => { if (who) everyone.value = true; });
 
 /** The part-payment or free-form form, when open. */
 const paying = ref<{ suggested?: Payment }>();
@@ -62,7 +65,6 @@ function toggleBoard() {
       <button v-if="g.fold" type="button" class="fold" :aria-expanded="unfolded" @click="unfolded = !unfolded">
         <ChevronRight :size="16" aria-hidden="true" />{{ g.title }} <small>{{ g.list.length }}</small>
       </button>
-      <h3 v-else>{{ g.title }}</h3>
       <ul v-if="!g.fold || unfolded">
         <li v-for="p in g.list" :key="p.from + p.to" class="pay-row" :class="{ mine: !g.fold }">
           <span class="what"><strong>{{ Who(p.from) }}</strong> {{ owes(p) }} <strong>{{ who(p.to) }}</strong></span>
@@ -94,9 +96,13 @@ function toggleBoard() {
     </section>
 
     <section>
-      <h3>Everyone</h3>
-      <p class="muted">Tap a person to see how their number adds up.</p>
-      <BalanceBoard v-model:open="open" :trip="trip" :net="net" :me="me" @share="emit('share', $event)" />
+      <button type="button" class="fold" :aria-expanded="everyone" @click="everyone = !everyone">
+        <ChevronRight :size="16" aria-hidden="true" />Everyone
+      </button>
+      <template v-if="everyone">
+        <p class="muted">Tap a person to see how their number adds up.</p>
+        <BalanceBoard v-model:open="open" :trip="trip" :net="net" :me="me" @share="emit('share', $event)" />
+      </template>
     </section>
 
     <button type="button" class="link" :aria-expanded="board" @click="toggleBoard">{{ board ? 'Hide the picture' : 'Show it as a picture' }}</button>
@@ -114,7 +120,7 @@ function toggleBoard() {
 .settle { display: flex; flex-direction: column; gap: 14px; padding: 14px; }
 h3 { margin-bottom: 4px; font-size: 13px; font-weight: 800; }
 .pay-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 0; }
-.pay-row + .pay-row, .done + .done { border-top: 1px solid var(--line); }
+.pay-row + .pay-row { margin-top: 6px; }
 .what { flex: 1; min-width: 140px; overflow-wrap: anywhere; font-size: 13.5px; }
 .sum { font-size: 16px; font-variant-numeric: tabular-nums; }
 .acts { display: flex; align-items: center; gap: 12px; margin-left: auto; }
