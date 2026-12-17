@@ -79,7 +79,9 @@ describe('changes arriving by link', () => {
     await send(nok, ben, tripId);
     expect(nok.active()!.expenses).toHaveLength(0);
     expect(ben.active()!.expenses).toHaveLength(0);
-    expect(nok.history(id).some((v) => !v.applied)).toBe(true);
+    // Whether the edit sorts before or after the delete, it stays in the history and the expense stays deleted.
+    expect(nok.history(id).some((v) => v.kind === 'edited')).toBe(true);
+    expect(ben.history(id).map((v) => v.opId)).toEqual(nok.history(id).map((v) => v.opId));
   });
 
   it('applies a change that simply follows yours', async () => {
