@@ -21,23 +21,36 @@ const Who = (id: string) => (id === props.me ? 'You' : nameOf(id));
 /** Who owes you, for asking them to pay. */
 const owedToMe = computed(() => (props.me ? props.payments.filter((p) => p.to === props.me).map((p) => ({ id: p.from, name: nameOf(p.from), amount: p.amount })) : []));
 const asking = ref<{ only?: string }>();
-const owes = (p: Payment) => (p.from === props.me ? 'owe' : 'owes');
 
-/** Your own payments come first; the rest of the group's follow. */
-const groups = computed(() => {
-  const mine = props.payments.filter((p) => p.from === props.me || p.to === props.me);
-  const others = props.payments.filter((p) => !mine.includes(p));
-  return [
-    { title: 'Yours', list: mine, fold: false },
-    { title: props.me ? 'Between others' : 'To pay', list: others, fold: !!props.me },
-  ].filter((g) => g.list.length);
+/** What you do next, in the order you do it: pay, then get paid, then everyone else's. */
+const toPay = computed(() => props.payments.filter((p) => p.from === props.me));
+const toReceive = computed(() => props.payments.filter((p) => p.to === props.me));
+const others = computed(() => props.payments.filter((p) => p.from !== props.me && p.to !== props.me));
+const sum = (list: Payment[]) => list.reduce((total, p) => total + p.amount, 0);
+const standing = computed(() => {
+  if (!props.payments.length) return '';
+  if (!props.me) return `${props.payments.length} ${props.payments.length === 1 ? 'payment' : 'payments'} to settle`;
+  const pay = sum(toPay.value);
+  const get = sum(toReceive.value);
+  if (pay && get) return 'You pay and get paid';
+  if (pay) return 'You owe';
+  if (get) return 'You are owed';
+  return 'Nothing for you to do';
 });
+const standingTone = computed(() => (toPay.value.length ? (toReceive.value.length ? '' : 'owe') : toReceive.value.length ? 'get' : ''));
+const standingAmount = computed(() => {
+  const pay = sum(toPay.value);
+  const get = sum(toReceive.value);
+  if (pay && get) return '';
+  return pay || get ? formatBaht(pay || get) : '';
+});
+const more = ref(false);
 
 /** Debts that are not yours stay folded until asked for. */
 const unfolded = ref(false);
 /** How everyone stands, for when the answer to "why" is wanted. */
 const everyone = ref(false);
-watch(open, (who) => { if (who) everyone.value = true; });
+watch(open, (who) => { if (who) { more.value = true; everyone.value = true; } });
 
 /** The part-payment or free-form form, when open. */
 const paying = ref<{ suggested?: Payment }>();
@@ -66,21 +79,22 @@ function toggleBoard() {
   <div v-else class="settle">
     <p v-if="!payments.length" class="muted">{{ trip.expenses.length ? 'Everyone is square.' : 'Add an expense to see who pays whom.' }}</p>
 
-    <button v-if="owedToMe.length > 1" type="button" class="btn btn--pop ask" @click="asking = {}"><QrCode :size="16" aria-hidden="true" />Ask everyone to pay you</button>
+    <header v-if="standing && toPay.length + toReceive.length > 1" class="status" :class="standingTone">
+      <span>{{ standing }}</span>
+      <strong v-if="standingAmount">{{ standingAmount }}</strong>
+    </header>
 
-    <section v-for="g in groups" :key="g.title">
-      <button v-if="g.fold" type="button" class="fold" :aria-expanded="unfolded" @click="unfolded = !unfolded">
-        <ChevronRight :size="16" aria-hidden="true" />{{ g.title }} <small>{{ g.list.length }}</small>
-      </button>
-      <ul v-if="!g.fold || unfolded">
-        <li v-for="p in g.list" :key="p.from + p.to" class="pay-row" :class="{ mine: !g.fold }">
-          <span class="what"><strong>{{ Who(p.from) }}</strong> {{ owes(p) }} <strong>{{ who(p.to) }}</strong></span>
-          <strong class="sum">{{ formatBaht(p.amount) }}</strong>
-          <span class="acts">
-            <button type="button" class="link small" :aria-label="`Other amount for ${Who(p.from)} to ${who(p.to)}`" @click="paying = { suggested: p }">Other amount</button>
-            <button v-if="p.to === me" type="button" class="btn" :aria-label="`Show QR for ${Who(p.from)} to pay ${formatBaht(p.amount)}`" @click="asking = { only: p.from }"><QrCode :size="15" aria-hidden="true" />Show QR</button>
-            <button type="button" class="btn" :class="{ 'btn--pop': !g.fold }" :aria-label="`Mark paid: ${Who(p.from)} to ${who(p.to)}, ${formatBaht(p.amount)}`" @click="record(p)"><Check :size="15" aria-hidden="true" />Mark paid</button>
-          </span>
+    <section v-if="toPay.length" aria-labelledby="s-pay">
+      <h3 id="s-pay">You pay</h3>
+      <ul>
+        <li v-for="p in toPay" :key="p.from + p.to" class="pay-row">
+          <div class="top">
+            <span class="who-col"><span class="what">{{ nameOf(p.to) }}</span><button type="button" class="link small" :aria-label="`Other amount, you to ${nameOf(p.to)}`" @click="paying = { suggested: p }">Other amount</button></span>
+            <strong class="sum">{{ formatBaht(p.amount) }}</strong>
+          </div>
+          <div class="acts">
+            <button type="button" class="btn btn--pop" :aria-label="`Mark paid: you to ${nameOf(p.to)}, ${formatBaht(p.amount)}`" @click="record(p)"><Check :size="15" aria-hidden="true" />Mark paid</button>
+          </div>
           <PaymentForm
             v-if="paying?.suggested?.from === p.from && paying.suggested.to === p.to" class="inline"
             :members="trip.members" :net="net" :suggested="paying.suggested" @save="record" @cancel="paying = undefined"
@@ -89,8 +103,54 @@ function toggleBoard() {
       </ul>
     </section>
 
-    <PaymentForm v-if="paying && !paying.suggested" :members="trip.members" :net="net" @save="record" @cancel="paying = undefined" />
-    <button v-else type="button" class="link" @click="paying = {}">Record a different payment</button>
+    <section v-if="toReceive.length" aria-labelledby="s-get">
+      <div class="head">
+        <h3 id="s-get">You get paid</h3>
+        <button v-if="toReceive.length > 1" type="button" class="btn" @click="asking = {}"><QrCode :size="15" aria-hidden="true" />Ask everyone</button>
+      </div>
+      <ul>
+        <li v-for="p in toReceive" :key="p.from + p.to" class="pay-row">
+          <div class="top">
+            <span class="who-col"><span class="what">{{ nameOf(p.from) }}</span><button type="button" class="link small" :aria-label="`Other amount, ${nameOf(p.from)} to you`" @click="paying = { suggested: p }">Other amount</button></span>
+            <strong class="sum">{{ formatBaht(p.amount) }}</strong>
+          </div>
+          <div class="acts">
+            <button type="button" class="btn btn--pop" :aria-label="`Show QR for ${nameOf(p.from)} to pay ${formatBaht(p.amount)}`" @click="asking = { only: p.from }"><QrCode :size="15" aria-hidden="true" />Show QR</button>
+            <button type="button" class="btn quiet-btn" :aria-label="`Mark received: ${nameOf(p.from)} to you, ${formatBaht(p.amount)}`" @click="record(p)"><Check :size="15" aria-hidden="true" />Mark received</button>
+          </div>
+          <PaymentForm
+            v-if="paying?.suggested?.from === p.from && paying.suggested.to === p.to" class="inline"
+            :members="trip.members" :net="net" :suggested="paying.suggested" @save="record" @cancel="paying = undefined"
+          />
+        </li>
+      </ul>
+    </section>
+
+    <section v-if="!me && payments.length" aria-labelledby="s-all">
+      <h3 id="s-all">To pay</h3>
+      <ul>
+        <li v-for="p in payments" :key="p.from + p.to" class="pay-row">
+          <div class="top"><span class="what"><strong>{{ nameOf(p.from) }}</strong> pays <strong>{{ nameOf(p.to) }}</strong></span><strong class="sum">{{ formatBaht(p.amount) }}</strong></div>
+          <div class="acts">
+            <button type="button" class="btn" :aria-label="`Mark paid: ${nameOf(p.from)} to ${nameOf(p.to)}, ${formatBaht(p.amount)}`" @click="record(p)"><Check :size="15" aria-hidden="true" />Mark paid</button>
+          </div>
+        </li>
+      </ul>
+    </section>
+
+    <section v-if="me && others.length">
+      <button type="button" class="fold" :aria-expanded="unfolded" @click="unfolded = !unfolded">
+        <ChevronRight :size="16" aria-hidden="true" />Between others <small>{{ others.length }}</small>
+      </button>
+      <ul v-if="unfolded">
+        <li v-for="p in others" :key="p.from + p.to" class="pay-row quiet">
+          <div class="top"><span class="what"><strong>{{ nameOf(p.from) }}</strong> pays <strong>{{ nameOf(p.to) }}</strong></span><strong class="sum">{{ formatBaht(p.amount) }}</strong></div>
+          <div class="acts">
+            <button type="button" class="btn" :aria-label="`Mark paid: ${nameOf(p.from)} to ${nameOf(p.to)}, ${formatBaht(p.amount)}`" @click="record(p)"><Check :size="15" aria-hidden="true" />Mark paid</button>
+          </div>
+        </li>
+      </ul>
+    </section>
 
     <section v-if="trip.repayments.length">
       <h3>Paid</h3>
@@ -104,22 +164,29 @@ function toggleBoard() {
     </section>
 
     <section>
-      <button type="button" class="fold" :aria-expanded="everyone" @click="everyone = !everyone">
-        <ChevronRight :size="16" aria-hidden="true" />Everyone
+      <button type="button" class="fold" :aria-expanded="more" @click="more = !more">
+        <ChevronRight :size="16" aria-hidden="true" />More
       </button>
-      <template v-if="everyone">
-        <p class="muted">Tap a person to see how their number adds up.</p>
-        <BalanceBoard v-model:open="open" :trip="trip" :net="net" :me="me" @share="emit('share', $event)" />
-      </template>
+      <div v-if="more" class="more">
+        <PaymentForm v-if="paying && !paying.suggested" :members="trip.members" :net="net" @save="record" @cancel="paying = undefined" />
+        <button v-else type="button" class="link" @click="paying = {}">Record a different payment</button>
+        <button type="button" class="fold" :aria-expanded="everyone" @click="everyone = !everyone">
+          <ChevronRight :size="16" aria-hidden="true" />How each person stands
+        </button>
+        <template v-if="everyone">
+          <p class="muted">Tap a person to see how their number adds up.</p>
+          <BalanceBoard v-model:open="open" :trip="trip" :net="net" :me="me" @share="emit('share', $event)" />
+        </template>
+        <button type="button" class="link" :aria-expanded="board" @click="toggleBoard">{{ board ? 'Hide the picture' : 'Show it as a picture' }}</button>
+        <div v-if="board" class="picture">
+          <SettleStage
+            :members="trip.members" :net="net" :payments="payments" :selected="selected"
+            @select="selected = $event" @rename="(id, name) => emit('rename', id, name)" @why="open = $event"
+          />
+        </div>
+      </div>
     </section>
 
-    <button type="button" class="link" :aria-expanded="board" @click="toggleBoard">{{ board ? 'Hide the picture' : 'Show it as a picture' }}</button>
-    <div v-if="board" class="picture">
-      <SettleStage
-        :members="trip.members" :net="net" :payments="payments" :selected="selected"
-        @select="selected = $event" @rename="(id, name) => emit('rename', id, name)" @why="open = $event"
-      />
-    </div>
     <PayDialog
       v-if="asking && me" :store="store" :trip="trip.name" :me="nameOf(me)" :debts="owedToMe" :only="asking.only"
       @close="asking = undefined" @done="(m) => emit('done', m)"
@@ -129,16 +196,29 @@ function toggleBoard() {
 
 <style scoped>
 .blank { margin: auto; padding: 32px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
-.ask { align-self: flex-start; min-height: 44px; }
 .settle { display: flex; flex-direction: column; gap: 14px; padding: 14px; }
-h3 { margin-bottom: 4px; font-size: 13px; font-weight: 800; }
-.pay-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 0; }
-.pay-row + .pay-row { margin-top: 6px; }
-.what { flex: 1; min-width: 140px; overflow-wrap: anywhere; font-size: 13.5px; }
-.sum { font-size: 16px; font-variant-numeric: tabular-nums; }
-.acts { display: flex; align-items: center; gap: 12px; margin-left: auto; }
-.acts .btn, .done .btn { min-height: 34px; font-size: 12px; }
-@media (pointer: coarse), (max-width: 800px) { .acts .btn, .done .btn, .link { min-height: 44px; } }
+h3 { margin: 0; font-size: 13px; font-weight: 800; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.status { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 2px 8px; font-size: 14px; font-weight: 700; }
+.status strong { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.status.get strong { color: var(--good); }
+.status.owe strong { color: var(--bad); }
+.pay-row { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.pay-row:last-child { border-bottom: 0; }
+.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.what { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 700; }
+.quiet .what { font-size: 13.5px; font-weight: 400; }
+.sum { font-size: 20px; font-variant-numeric: tabular-nums; }
+.quiet .sum { font-size: 15px; }
+.quiet .acts { justify-content: flex-end; }
+.quiet .acts .btn { flex: 0 0 auto; }
+.who-col { display: flex; flex-direction: column; align-items: flex-start; gap: 0; flex: 1; min-width: 0; }
+.acts { display: flex; gap: 8px; }
+.acts .btn { flex: 1; justify-content: center; white-space: nowrap; }
+.acts .quiet-btn { flex: 0 1 auto; }
+.link.small { min-height: 32px; padding: 0; }
+.acts .btn, .done .btn { min-height: 44px; font-size: 13px; }
+.more { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
 .done { display: flex; align-items: center; gap: 8px; padding: 7px 0; color: var(--muted); }
 .settle .pay { border: 1px solid var(--line-strong); border-radius: 10px; }
 .inline { flex-basis: 100%; }
@@ -147,7 +227,6 @@ section :deep(> ul) { padding-inline: 0; }
 .fold small { padding: 1px 7px; border-radius: 999px; background: var(--field); color: var(--muted); font-weight: 700; }
 .fold svg { transition: transform .15s; }
 .fold[aria-expanded='true'] svg { transform: rotate(90deg); }
-.pay-row.mine .sum { font-size: 20px; }
 .link.small { font-size: 12px; color: var(--muted); }
 .link { align-self: flex-start; padding: 6px 0; border: 0; background: none; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .picture {
