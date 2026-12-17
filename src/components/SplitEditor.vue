@@ -101,6 +101,17 @@ function slid(id: string, event: Event) {
 }
 /** Tapping the amount turns it into a box to type the exact baht. */
 const typing = ref<string>();
+/** The keyboard arrives after focus and shrinks the page, so centre the box now and again once it has settled. */
+function reveal(el: HTMLElement) {
+  const centre = () => { if (el.isConnected) el.scrollIntoView({ block: 'center' }); };
+  centre();
+  const v = window.visualViewport;
+  const again = () => requestAnimationFrame(centre);
+  v?.addEventListener('resize', again);
+  window.addEventListener('resize', again);
+  for (const ms of [120, 300, 600]) setTimeout(centre, ms);
+  setTimeout(() => { v?.removeEventListener('resize', again); window.removeEventListener('resize', again); }, 1000);
+}
 const amountText = (id: string) => show(owed.value.get(id) ?? 0);
 function commitAmount(id: string, event: Event) {
   if (typing.value !== id) return;
@@ -196,7 +207,7 @@ function typedAmount(id: string, event: Event) {
         <span v-else class="owes">
           <input
             v-if="typing === p.id" class="baht baht-edit" inputmode="decimal" enterkeyhint="done" :value="amountText(p.id)" :aria-label="`${p.name}, baht`"
-            @vue:mounted="({ el }: { el: HTMLInputElement }) => { el.focus(); el.select(); el.scrollIntoView({ block: 'center' }); }"
+            @vue:mounted="({ el }: { el: HTMLInputElement }) => { el.focus(); el.select(); reveal(el); }"
             @keydown.enter.prevent="commitAmount(p.id, $event)" @keydown.esc.prevent="typing = undefined" @blur="commitAmount(p.id, $event)"
           />
           <button v-else type="button" class="baht money" :disabled="!total" :aria-label="`${p.name}, ${formatBaht(owed.get(p.id) ?? 0)}. Tap to type an amount`" @click.stop="typing = p.id">{{ total ? formatBaht(owed.get(p.id) ?? 0) : '' }}</button>
