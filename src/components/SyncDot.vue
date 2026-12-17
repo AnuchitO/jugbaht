@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { RefreshCw } from '@lucide/vue';
 import type { App } from '../store/boot';
 import { syncDot } from '../store/syncDot';
@@ -17,6 +17,16 @@ const dot = computed(() => (trying.value
   ? { state: 'syncing' as const, title: 'Syncing…', text: 'Sending and fetching the latest changes. Carry on, the dot shows when it is done.', refresh: false }
   : real.value));
 
+/** A ring that spreads from the dot when a sync finishes: green if everything is on the server, grey if not yet. */
+const ripple = ref<{ key: number; good: boolean } | null>(null);
+let rings = 0;
+function burst(good: boolean) {
+  ripple.value = { key: ++rings, good };
+  setTimeout(() => { if (ripple.value?.key === rings) ripple.value = null; }, 1400);
+}
+// A sync that finishes by itself while the page is open gets the same green ripple.
+watch(() => real.value.state, (now, was) => { if (now === 'synced' && was !== 'synced' && !trying.value) burst(true); });
+
 async function syncNow() {
   if (trying.value) return;
   trying.value = true;
@@ -29,6 +39,7 @@ async function syncNow() {
     if (Date.now() - started > 15000) break;
   }
   trying.value = false;
+  burst(real.value.state === 'synced');
 }
 </script>
 
@@ -36,6 +47,10 @@ async function syncNow() {
   <div class="sync" @keydown.esc="open = false">
     <button type="button" class="hit" :aria-label="`${dot.title}. Tap for details`" :aria-expanded="open" @click="open = !open">
       <i class="dot" :class="dot.state" aria-hidden="true" />
+      <template v-if="ripple">
+        <i :key="ripple.key" class="ring" :class="{ good: ripple.good }" aria-hidden="true" />
+        <i :key="`${ripple.key}b`" class="ring late" :class="{ good: ripple.good }" aria-hidden="true" />
+      </template>
     </button>
     <template v-if="open">
       <div class="shade" @click="open = false" />
@@ -52,10 +67,14 @@ async function syncNow() {
 
 <style scoped>
 .sync { position: relative; flex: none; }
-.hit { display: grid; place-items: center; width: 36px; height: 44px; border: 0; background: none; cursor: pointer; }
+.hit { position: relative; display: grid; place-items: center; width: 36px; height: 44px; border: 0; background: none; cursor: pointer; }
 .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--muted); opacity: .75; transition: background-color .3s, opacity .3s; }
 .dot.synced { background: var(--good); opacity: 1; }
 .dot.syncing { animation: pulse 1s ease-in-out infinite; }
+.ring { position: absolute; left: 50%; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border: 2px solid var(--muted); border-radius: 50%; opacity: 0; pointer-events: none; animation: spread 1s ease-out forwards; }
+.ring.good { border-color: var(--good); }
+.ring.late { animation-delay: .18s; }
+@keyframes spread { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(3.6); opacity: 0; } }
 .shade { position: fixed; inset: 0; z-index: 40; }
 .tip { position: absolute; z-index: 41; top: calc(100% + 2px); right: -44px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: min(300px, calc(100vw - 24px)); padding: 14px; }
 .head { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; }
@@ -63,5 +82,5 @@ async function syncNow() {
 @keyframes pulse { 50% { opacity: .2; transform: scale(.7); } }
 .spin { animation: turn .9s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .dot.syncing, .spin { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dot.syncing, .spin { animation: none; } .ring { animation-duration: .01s; } }
 </style>
