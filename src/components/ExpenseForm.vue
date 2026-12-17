@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
-import { RotateCcw, SlidersHorizontal, Trash2 } from '@lucide/vue';
+import { RotateCcw, Trash2 } from '@lucide/vue';
 import { amountProblem, formatBaht, parseAmount } from '../domain/money';
 import { fill, rebalance, refit, type Values } from '../domain/rebalance';
 import { expenseShares, weighted } from '../domain/settle';
@@ -209,6 +209,7 @@ function evenOut() {
 let gesture: { id: string; values: Values; touched: string[]; at: number } | undefined;
 function setValue(id: string, next: number, typed: boolean) {
   error.value = '';
+  custom.value = true;
   if (mode.value === 'shares') values.value = { ...values.value, [id]: next };
   else if (typed) {
     gesture = undefined;
@@ -344,19 +345,11 @@ function submit() {
           <span><i :style="{ background: colorAt(m.slot ?? i) }" />{{ m.name }}<small v-if="m.id === me">(you)</small></span>
         </label>
       </fieldset>
-      <div class="when" role="group" aria-label="Date">
-        <button type="button" :class="{ 'is-on': on === today }" :aria-pressed="on === today" @click="on = today">Today</button>
-        <button type="button" :class="{ 'is-on': on === yesterday }" :aria-pressed="on === yesterday" @click="on = yesterday">Yesterday</button>
-        <input v-model="on" type="date" :max="today" class="field" :class="{ 'is-on': on !== today && on !== yesterday }" aria-label="Another day" />
-      </div>
       <div ref="howBox" class="how" role="group" aria-labelledby="split-title">
         <div class="how-head">
           <span id="split-title">{{ heading }}</span>
           <button v-if="custom" type="button" class="reset" @click="evenOut">
             <RotateCcw :size="12" aria-hidden="true" />Make even
-          </button>
-          <button v-else type="button" class="reset" @click="custom = true">
-            <SlidersHorizontal :size="12" aria-hidden="true" />Change amounts
           </button>
         </div>
         <template v-if="custom">
@@ -369,6 +362,11 @@ function submit() {
           <p v-if="hint" class="muted note" role="status">{{ hint }}</p>
         </template>
         <SplitEditor :mode="custom ? mode : 'equal'" :people="chosen" :values="values" :total="satang" :even="!uneven" @set="setValue" @toggle="toggle" />
+      </div>
+      <div class="when" role="group" aria-label="Date">
+        <button type="button" :class="{ 'is-on': on === today }" :aria-pressed="on === today" @click="on = today">Today</button>
+        <button type="button" :class="{ 'is-on': on === yesterday }" :aria-pressed="on === yesterday" @click="on = yesterday">Yesterday</button>
+        <input v-model="on" type="date" :max="today" class="field" :class="{ 'is-on': on !== today && on !== yesterday }" aria-label="Another day" />
       </div>
       <div class="actions">
         <p v-if="left" class="left" role="status">
@@ -387,14 +385,14 @@ function submit() {
 </template>
 
 <style scoped>
-.form { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.form { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
 h2 { font-size: 17px; font-weight: 800; }
 label > span, legend { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
 .big { display: flex !important; align-items: center; gap: 8px; margin: 0 !important; min-height: 60px; padding: 0 14px; cursor: text; }
 .big:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
 .big i { font-style: normal; font-size: 22px; font-weight: 700; color: var(--muted); }
 .big input { flex: 1; min-width: 0; align-self: stretch; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; font-size: 28px !important; font-weight: 800; font-variant-numeric: tabular-nums; }
-fieldset { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0; }
+fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }
 .choice { position: relative; }
 .choice input { position: absolute; opacity: 0; pointer-events: none; }
 .choice span { display: inline-flex; align-items: center; gap: 6px; margin: 0; min-height: 32px; padding: 0 11px; border: 1.3px solid var(--line-strong); border-radius: 8px; background: var(--field); cursor: pointer; font-weight: 500; }
@@ -404,7 +402,7 @@ fieldset { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; bord
 .hints { display: flex; gap: 8px; margin-top: -6px; padding-bottom: 2px; overflow-x: auto; scrollbar-width: none; }
 .hints button { flex: none; min-height: 38px; max-width: 100%; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 13.5px; font-weight: 600; }
 .when { display: flex; align-items: center; gap: 8px; }
-.when button, .when input { flex: none; min-height: 40px; padding: 0 14px; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 13.5px; font-weight: 600; }
+.when button, .when input { flex: none; min-height: 38px; padding: 0 14px; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 13.5px; font-weight: 600; }
 .when input { flex: 1; min-width: 0; padding: 0 12px; }
 .when .is-on { border-color: var(--edge-pop); background: var(--green); }
 .hints button:active { background: var(--green); }

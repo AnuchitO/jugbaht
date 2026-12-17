@@ -57,6 +57,14 @@ const nudge = (id: string, way: 1 | -1) => {
   const at = value(id) / step.value;
   change(id, (way > 0 ? Math.floor(at) + 1 : Math.ceil(at) - 1) * step.value);
 };
+/** Typing a different amount in an even split is what makes it uneven. */
+function typedEven(id: string, event: Event) {
+  const input = event.target as HTMLInputElement;
+  const number = Number(plainNumber(input.value));
+  const was = owed.value.get(id) ?? 0;
+  if (input.value.trim() && Number.isFinite(number) && Math.round(number * 100) !== was) change(id, Math.round(number * 100), true);
+  else input.value = show(was);
+}
 function typedIn(id: string, event: Event) {
   const input = event.target as HTMLInputElement;
   const text = plainNumber(input.value);
@@ -77,7 +85,15 @@ function typedIn(id: string, event: Event) {
 
       <span v-if="!p.included" class="note">Not included</span>
       <template v-else>
-        <strong v-if="mode !== 'exact'" class="owed">{{ total ? formatBaht(owed.get(p.id) ?? 0) : '' }}</strong>
+        <!-- Pre-calculated, and still theirs to change: typing here is all it takes. -->
+        <label v-if="mode === 'equal'" class="owed edit">
+          <span aria-hidden="true">฿</span>
+          <input
+            inputmode="decimal" :value="total ? show(owed.get(p.id) ?? 0) : ''" :disabled="!total" placeholder="0"
+            :aria-label="`${p.name}, baht`" @focus="($event.target as HTMLInputElement).select()" @change="typedEven(p.id, $event)"
+          />
+        </label>
+        <strong v-else-if="mode !== 'exact'" class="owed">{{ total ? formatBaht(owed.get(p.id) ?? 0) : '' }}</strong>
         <span v-else-if="total" class="pct" :aria-label="`${percent(p.id)} percent`">{{ percent(p.id) }}%</span>
 
         <div v-if="mode !== 'equal'" class="stepper">
@@ -134,6 +150,10 @@ li { display: grid; grid-template-columns: minmax(0, 1fr) 52px auto; grid-templa
 .owed, .pct { font-variant-numeric: tabular-nums; }
 .owed, .pct { grid-area: pct; justify-self: end; }
 .owed { white-space: nowrap; }
+.owed.edit { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 10px; border: 1.3px solid var(--line-strong); border-radius: 10px; background: var(--field); font-weight: 700; }
+.owed.edit:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
+.owed.edit span { color: var(--muted); }
+.owed.edit input { width: 76px; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
 .pct { box-sizing: border-box; width: 52px; padding: 2px 0; border-radius: 999px; background: var(--violet); text-align: center; font-size: 11.5px; font-weight: 700; color: var(--ink); }
 
 /* One joined control instead of three boxes. */
