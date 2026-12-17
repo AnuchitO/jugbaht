@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Check, Lock, LockOpen, Minus, Plus } from '@lucide/vue';
 import { formatBaht, plainNumber } from '../domain/money';
-import { portionsFor } from '../domain/rebalance';
 import { MAX_SHARES } from '../domain/ops';
 import { expenseShares, splitShares } from '../domain/settle';
 import type { SplitMode } from '../domain/types';
@@ -23,8 +22,10 @@ const props = defineProps<{
   auto?: string[];
   /** Whose figure is held where it is. */
   locked?: string[];
+  /** How much one person's even share is worth in `values`, so steps and the slider scale with it. */
+  unit?: number;
 }>();
-const emit = defineEmits<{ set: [id: string, value: number, typed: boolean]; toggle: [id: string]; lock: [id: string] }>();
+const emit = defineEmits<{ set: [id: string, value: number, typed: boolean]; toggle: [id: string]; lock: [id: string]; amount: [id: string, satang: number] }>();
 
 const max = computed(() => (props.mode === 'shares' ? MAX_SHARES : props.total ?? 0));
 const disabled = computed(() => props.mode === 'exact' && !props.total);
@@ -32,12 +33,13 @@ const sliding = computed(() => props.mode === 'exact');
 
 /** Bigger bills take bigger steps, so a finger lands on round numbers. */
 const step = computed(() => {
-  if (props.mode === 'shares') return 50;
+  if (props.mode === 'shares') return Math.max(1, Math.round(unit.value / 2));
   const total = props.total ?? 0;
   return total <= 20_000 ? 100 : total <= 200_000 ? 500 : total <= 1_000_000 ? 1000 : 5000;
 });
 /** Sliders cover up to 4 portions, and further if someone was given more with +. */
-const portionReach = computed(() => Math.max(400, Math.ceil(Math.max(0, ...props.people.map((p) => props.values[p.id] ?? 0)) / 100) * 100));
+const unit = computed(() => props.unit ?? 100);
+const portionReach = computed(() => Math.max(4 * unit.value, Math.ceil(Math.max(0, ...props.people.map((p) => props.values[p.id] ?? 0)) / unit.value) * unit.value));
 const reach = computed(() => Math.ceil(max.value / step.value) * step.value);
 
 const owed = computed(() => {
@@ -97,15 +99,26 @@ function slid(id: string, event: Event) {
   if (press && !press.moved) return;
   change(id, Number((event.target as HTMLInputElement).value));
 }
+/** Tapping the amount turns it into a box to type the exact baht. */
+const typing = ref<string>();
+const amountText = (id: string) => show(owed.value.get(id) ?? 0);
+function commitAmount(id: string, event: Event) {
+  if (typing.value !== id) return;
+  const input = event.target as HTMLInputElement;
+  typing.value = undefined;
+  const number = Number(plainNumber(input.value));
+  const was = owed.value.get(id) ?? 0;
+  if (input.value.trim() && Number.isFinite(number) && Math.round(number * 100) !== was) emit('amount', id, Math.round(number * 100));
+}
 /** Common shares to jump straight to. */
 const PERCENTS = [5, 10, 15, 20, 25, 50];
 const picking = ref<string>();
 /** What everyone else has between them, in portions. */
 const others = (id: string) => props.people.filter((p) => p.included && p.id !== id).reduce((sum, p) => sum + (props.values[p.id] ?? 0), 0);
 const includedIds = computed(() => props.people.filter((p) => p.included).map((p) => p.id));
-/** Give them that percentage of the bill. People already set keep theirs. */
+/** Give them that percentage of the bill, to the satang. */
 function pickPercent(id: string, percent: number) {
-  if (others(id)) change(id, portionsFor(props.values, includedIds.value, id, percent, (props.locked ?? []).filter((l) => l !== id)));
+  if (others(id) && props.total) emit('amount', id, Math.round((props.total * percent) / 100));
   picking.value = undefined;
 }
 onMounted(() => document.addEventListener('click', closePicker));
@@ -179,7 +192,12 @@ function typedAmount(id: string, event: Event) {
           />
         </label>
         <span v-else class="owes">
-          <strong class="baht">{{ total ? formatBaht(owed.get(p.id) ?? 0) : '' }}</strong>
+          <input
+            v-if="typing === p.id" class="baht baht-edit" inputmode="decimal" enterkeyhint="done" :value="amountText(p.id)" :aria-label="`${p.name}, baht`"
+            @vue:mounted="({ el }: { el: HTMLInputElement }) => { el.focus(); el.select(); el.scrollIntoView({ block: 'center' }); }"
+            @keydown.enter.prevent="commitAmount(p.id, $event)" @keydown.esc.prevent="typing = undefined" @blur="commitAmount(p.id, $event)"
+          />
+          <button v-else type="button" class="baht money" :disabled="!total" :aria-label="`${p.name}, ${formatBaht(owed.get(p.id) ?? 0)}. Tap to type an amount`" @click.stop="typing = p.id">{{ total ? formatBaht(owed.get(p.id) ?? 0) : '' }}</button>
           <button
             type="button" class="tag" :class="{ skip: !value(p.id), open: picking === p.id }" :disabled="!total || !others(p.id)"
             :aria-expanded="picking === p.id" :aria-label="`${p.name}'s share, ${share(p.id)}. Choose a percentage`" @click.stop="picking = picking === p.id ? undefined : p.id"
@@ -191,7 +209,7 @@ function typedAmount(id: string, event: Event) {
 
         <template v-if="mode === 'shares'">
           <input
-            class="slide" type="range" min="0" :max="portionReach" step="50" :value="value(p.id)" :aria-label="`Portions for ${p.name}`"
+            class="slide" type="range" min="0" :max="portionReach" :step="step" :value="value(p.id)" :aria-label="`Portions for ${p.name}`"
             :style="{ '--at': `${Math.min(100, (value(p.id) / portionReach) * 100)}%` }"
             @pointerdown="touchDown(p.id, $event)" @pointermove="touchMove($event)" @pointerup="touchUp(p.id, $event)"
             @pointercancel="touchCancel" @blur="holding = undefined"
@@ -236,6 +254,8 @@ li.taking { background: color-mix(in srgb, var(--who) 16%, transparent); }
 
 .owes { grid-area: amt; justify-self: end; display: flex; align-items: center; gap: 10px; font-size: 17px; font-variant-numeric: tabular-nums; }
 .baht { min-width: 5.6em; text-align: right; }
+.money { padding: 4px 2px; border: 0; background: none; color: inherit; font: inherit; font-weight: 800; cursor: text; border-bottom: 1.5px dashed var(--line-strong); }
+.baht-edit { box-sizing: border-box; width: 6.2em; min-height: 38px; padding: 0 8px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--field); color: inherit; font: inherit; font-weight: 800; outline: 0; }
 .tag { border: 1px solid transparent; color: inherit; font-family: inherit; cursor: pointer; min-width: 4.4em; padding: 2px 8px; text-align: center; border-radius: 999px; background: color-mix(in srgb, var(--who) 24%, transparent); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .tag:disabled { cursor: default; }
 .tag:not(:disabled):active, .tag.open { border-color: var(--who); }
@@ -248,6 +268,7 @@ li.taking { background: color-mix(in srgb, var(--who) 16%, transparent); }
 .shares li { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .shares .owes { grid-area: amt; gap: 8px; }
 .shares .baht { min-width: 0; font-size: 16px; }
+.shares .baht-edit { min-width: 0; }
 .shares .tag { min-width: 3.6em; padding: 2px 6px; }
 .shares .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shares .stepper { width: 104px; height: auto; align-self: stretch; margin: 4px 0; }

@@ -4,6 +4,7 @@ import { RotateCcw, Trash2 } from '@lucide/vue';
 import { amountProblem, formatBaht, parseAmount } from '../domain/money';
 import { adjust, fill, refit, slide, type Values } from '../domain/rebalance';
 import { expenseShares, weighted } from '../domain/settle';
+import { MAX_SHARES } from '../domain/ops';
 import type { Expense, Member, SplitMode } from '../domain/types';
 import { colorAt } from '../colors';
 import { dayOf, localDay } from '../domain/day';
@@ -49,6 +50,8 @@ function preferred(): Mode {
 const values = ref<Values>({});
 /** People set by hand, oldest first. The rest absorb changes. */
 const touched = ref<string[]>([]);
+/** What one even share is worth in the portions, so steps stay in proportion once exact amounts are typed. */
+const unit = ref(100);
 /** Most expenses are split evenly, so the controls for anything else stay away until asked for. */
 const custom = ref(false);
 const amountInput = useTemplateRef<HTMLInputElement>('amountInput');
@@ -135,6 +138,9 @@ function reset() {
   guessed.value = false;
   named.value = false;
   if (!e) restoreDraft();
+  // Typed amounts are kept as portions worth about their own size, so read the scale back from them.
+  const positive = Object.values(values.value).filter((v) => v > 0);
+  unit.value = mode.value === 'shares' && positive.length ? Math.max(1, Math.round(positive.reduce((x, y) => x + y, 0) / positive.length)) : 100;
   custom.value = !!e?.split || uneven.value;
   balance();
 }
@@ -152,7 +158,7 @@ watch(() => props.me, (me) => { if (me && !props.editing) paidBy.value = me; });
 
 const satang = computed(() => parseAmount(amount.value));
 /** True once anyone's figure was set by hand. Until then every split is an even one. */
-const uneven = computed(() => mode.value === 'shares' ? people.value.some((id) => (values.value[id] ?? 100) !== 100) : touched.value.length > 0);
+const uneven = computed(() => mode.value === 'shares' ? people.value.some((id) => (values.value[id] ?? unit.value) !== (values.value[people.value[0]!] ?? unit.value)) : touched.value.length > 0);
 // Keep the trip's member order so leftover satang are assigned the same way every time.
 const people = computed(() => ids().filter((id) => split.value.includes(id)));
 
@@ -171,7 +177,7 @@ const whole = computed(() => (mode.value === 'percent' ? 10_000 : satang.value ?
 /** Fill in newcomers and re-balance after the total, the mode or the people change. */
 function balance() {
   if (mode.value === 'shares') {
-    for (const id of people.value) values.value[id] ??= 100;
+    for (const id of people.value) values.value[id] ??= unit.value;
   } else if (whole.value) {
     values.value = refit(values.value, people.value, whole.value, touched.value);
   }
@@ -193,6 +199,7 @@ function setMode(next: SplitMode) {
 
 function evenOut() {
   gesture = undefined;
+  unit.value = 100;
   custom.value = false;
   mode.value = 'shares';
   kept = {};
@@ -208,6 +215,34 @@ function evenOut() {
  * changes another typed one.
  */
 let gesture: { id: string; values: Values; touched: string[]; at: number } | undefined;
+/**
+ * Someone's exact amount was typed or picked. People already set keep what they have; the rest
+ * share what is left in the proportions they had. The portions become the amounts themselves
+ * (scaled down only if the bill is very large), so the shares come out to the satang.
+ */
+function setAmount(id: string, satangAmount: number) {
+  if (mode.value !== 'shares' || !satang.value) return;
+  error.value = '';
+  gesture = undefined;
+  custom.value = true;
+  const ids = people.value;
+  const total = satang.value;
+  const weights = ids.map((i) => values.value[i] ?? 0);
+  const now = weighted(total, ids, weights.some(Boolean) ? weights : ids.map(() => 1));
+  const others = ids.filter((o) => o !== id);
+  let held = others.filter((o) => touched.value.includes(o));
+  let free = others.filter((o) => !held.includes(o));
+  if (!free.length) { free = others; held = []; }
+  const heldSum = held.reduce((sum, o) => sum + (now.get(o) ?? 0), 0);
+  const mine = Math.min(Math.max(0, satangAmount), Math.max(0, total - heldSum));
+  const freeWeights = free.map((o) => values.value[o] ?? 0);
+  const rest = weighted(total - mine - heldSum, free, freeWeights.some(Boolean) ? freeWeights : free.map(() => 1));
+  const amounts = new Map<string, number>([[id, mine], ...held.map((o) => [o, now.get(o) ?? 0] as [string, number]), ...rest]);
+  const shrink = Math.max(1, Math.ceil(total / MAX_SHARES));
+  values.value = Object.fromEntries(ids.map((i) => [i, Math.round((amounts.get(i) ?? 0) / shrink)]));
+  unit.value = Math.max(1, Math.round(total / ids.length / shrink));
+  touched.value = [...touched.value.filter((t) => t !== id), id];
+}
 /** Locking keeps someone's figure where it is; unlocking lets it be worked out again. */
 function toggleLock(id: string) {
   gesture = undefined;
@@ -368,7 +403,7 @@ function submit() {
         <div class="how-head">
           <span id="split-title">{{ heading }}</span>
         </div>
-        <SplitEditor :mode="mode" :people="chosen" :values="values" :total="satang" :even="!uneven" :auto="auto" :locked="touched" @set="setValue" @toggle="toggle" @lock="toggleLock" />
+        <SplitEditor :mode="mode" :people="chosen" :values="values" :total="satang" :even="!uneven" :auto="auto" :locked="touched" :unit="unit" @set="setValue" @toggle="toggle" @lock="toggleLock" @amount="setAmount" />
       </div>
       <div class="when" role="group" aria-label="Date">
         <input v-model="on" type="date" :max="today" class="field" :class="{ 'is-on': on !== today && on !== yesterday }" aria-label="Another day" />
