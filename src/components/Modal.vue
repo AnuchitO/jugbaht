@@ -28,8 +28,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-dialog { width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 40px); padding: 16px; border: 1.5px solid var(--ink); color: var(--ink); background: var(--sheet); box-shadow: var(--pop-shadow); }
+/* While the keyboard is up the dialog sits inside what is still visible, and scrolls if it must. */
+dialog { width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; padding: 16px; border: 1.5px solid var(--edge); color: var(--ink); background: var(--sheet); box-shadow: var(--pop-shadow); }
 dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+:global([data-keyboard]) dialog { position: fixed; inset: var(--vv-top) 0 auto; margin: 8px auto; max-height: calc(var(--vv-height) - 16px); }
 dialog::backdrop { background: #1d1b1899; }
 header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 h2 { font-size: 17px; font-weight: 800; overflow-wrap: break-word; }
