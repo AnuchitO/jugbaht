@@ -5,8 +5,9 @@ import '@fontsource/ibm-plex-sans-thai-looped/700.css';
 import './styles/theme.css';
 import App from './App.vue';
 import { boot } from './store/boot';
-import { watchKeyboard } from './keyboard';
+import { keepFocusVisible, watchKeyboard } from './keyboard';
 
 watchKeyboard();
+keepFocusVisible();
 
 boot().then((app) => createApp(App, { app }).mount('#app'));
