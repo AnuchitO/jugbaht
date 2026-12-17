@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { ImagePlus, Send } from '@lucide/vue';
-import { promptPayPayload } from '../domain/promptpay';
+import { Check, ImagePlus, Lock, QrCode, Send, Smartphone } from '@lucide/vue';
+import { normalizePhone, promptPayPayload } from '../domain/promptpay';
 import { formatBaht } from '../domain/money';
 import { payCard, sendCard, shrinkImage } from '../pay/card';
 import { qrMatrix, qrPath } from '../pay/qr';
@@ -26,8 +26,16 @@ async function pick(event: Event) {
   if (!file) return;
   try { image.value = await shrinkImage(file); error.value = ''; } catch { error.value = 'That picture could not be read.'; }
 }
+const method = ref<'phone' | 'qr'>(pay.value.image ? 'qr' : 'phone');
+/** The number as the bank will know it, once it reads as one. */
+const shown = computed(() => {
+  const n = normalizePhone(phone.value);
+  return n ? `${n.slice(0, 3)} ${n.slice(3, 6)} ${n.slice(6)}` : '';
+});
+const canSave = computed(() => (method.value === 'phone' ? !!shown.value : !!image.value));
 function saveMethod() {
-  error.value = props.store.setPay(phone.value, image.value);
+  // Only the one chosen is kept, so what people see is always what was picked.
+  error.value = props.store.setPay(method.value === 'phone' ? phone.value : '', method.value === 'qr' ? image.value : '');
   if (!error.value) editing.value = false;
 }
 
@@ -79,19 +87,33 @@ async function send(d?: Debt) {
 <template>
   <Modal :title="editing ? 'How people pay you' : one ? `${one.name} pays you` : 'Ask everyone'" @close="emit('close')">
     <form v-if="editing" class="setup" @submit.prevent="saveMethod">
-      <p class="muted">Kept on this phone only. It never goes into a trip.</p>
-      <label>
-        <span>PromptPay phone number</span>
-        <input v-model="phone" class="field" inputmode="tel" enterkeyhint="done" autocomplete="off" placeholder="081 234 5678" data-first />
-      </label>
-      <div class="own">
-        <span>Or your own QR picture (shown instead of PromptPay)</span>
-        <label class="btn pick"><ImagePlus :size="16" aria-hidden="true" />{{ image ? 'Change picture' : 'Choose a picture' }}<input type="file" accept="image/*" @change="pick" /></label>
-        <img v-if="image" :src="image" alt="Your QR picture" class="thumb" />
-        <button v-if="image" type="button" class="link" @click="image = ''">Remove picture</button>
+      <div class="choose" role="radiogroup" aria-label="How people pay you">
+        <button type="button" role="radio" :aria-checked="method === 'phone'" :class="{ on: method === 'phone' }" @click="method = 'phone'">
+          <Smartphone :size="20" aria-hidden="true" /><strong>PromptPay</strong><small>From your phone number</small>
+        </button>
+        <button type="button" role="radio" :aria-checked="method === 'qr'" :class="{ on: method === 'qr' }" @click="method = 'qr'">
+          <QrCode :size="20" aria-hidden="true" /><strong>My own QR</strong><small>A picture you already have</small>
+        </button>
       </div>
+
+      <label v-if="method === 'phone'" class="phone">
+        <span>Phone number</span>
+        <input v-model="phone" class="field" inputmode="tel" enterkeyhint="done" autocomplete="off" placeholder="081 234 5678" data-first />
+        <small v-if="shown" class="ok"><Check :size="14" :stroke-width="3" aria-hidden="true" />{{ shown }}</small>
+      </label>
+      <div v-else class="own">
+        <label class="drop" :class="{ filled: image }">
+          <img v-if="image" :src="image" alt="Your QR picture" />
+          <template v-else><ImagePlus :size="28" aria-hidden="true" /><strong>Choose a picture</strong><small>A screenshot of your QR works</small></template>
+          <input type="file" accept="image/*" @change="pick" />
+        </label>
+        <button v-if="image" type="button" class="link" @click="image = ''">Choose a different one</button>
+        <p v-if="image" class="muted">The amount is shown next to it, since a picture cannot hold one.</p>
+      </div>
+
       <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <button type="submit" class="btn btn--pop">Save</button>
+      <button type="submit" class="btn btn--pop" :disabled="!canSave">Save</button>
+      <p class="private"><Lock :size="12" aria-hidden="true" />Stays on this phone. Never added to a trip.</p>
     </form>
 
     <template v-else-if="one">
@@ -131,11 +153,22 @@ async function send(d?: Debt) {
 </template>
 
 <style scoped>
-.setup, .own { display: flex; flex-direction: column; gap: 10px; }
-.setup label > span, .own > span { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
-.pick { position: relative; align-self: flex-start; gap: 6px; cursor: pointer; }
-.pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.thumb { width: 96px; height: 96px; object-fit: contain; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.setup { display: flex; flex-direction: column; gap: 14px; }
+.choose { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.choose button { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 84px; padding: 10px 12px; text-align: left; border: 1.5px solid var(--line-strong); border-radius: 12px; background: var(--field); color: inherit; font: inherit; cursor: pointer; }
+.choose button.on { border-color: var(--good); background: color-mix(in srgb, var(--good) 14%, var(--field)); }
+.choose small { font-size: 11.5px; font-weight: 400; color: var(--muted); }
+.phone { display: flex; flex-direction: column; gap: 6px; }
+.phone > span { font-size: 12px; font-weight: 700; }
+.phone .field { min-height: 52px; font-size: 20px; font-weight: 700; letter-spacing: .02em; }
+.ok { display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 700; color: var(--good); }
+.own { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.drop { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 150px; border: 2px dashed var(--line-strong); border-radius: 12px; cursor: pointer; text-align: center; }
+.drop.filled { border-style: solid; padding: 8px; }
+.drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.drop img { max-width: 100%; max-height: 220px; border-radius: 6px; background: #fff; }
+.drop small { color: var(--muted); font-weight: 400; }
+.private { display: flex; align-items: center; justify-content: center; gap: 5px; margin: 0; font-size: 11.5px; color: var(--muted); }
 .amount { margin: 0; text-align: center; font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .qr { display: block; width: min(100%, 300px); aspect-ratio: 1; margin: 0 auto; object-fit: contain; border-radius: 10px; background: #fff; }
 .center { text-align: center; }
