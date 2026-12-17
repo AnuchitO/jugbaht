@@ -255,7 +255,7 @@ const hint = computed(() => {
   if (stuck.value) return 'Everyone else is locked. Unlock someone to move money.';
   if (left.value) return '';
   if (!uneven.value) return mode.value === 'shares' ? 'Slide or tap + if someone had more.' : 'Drag a slider or type an amount.';
-  if (mode.value === 'shares') return 'Slide all the way left if they skipped it.';
+  if (mode.value === 'shares') return 'Slide to 0 if they skipped it.';
   if (!auto.value.length) return '';
   const rest = formatBaht(auto.value.reduce((sum, id) => sum + (values.value[id] ?? 0), 0));
   return auto.value.length === 1 ? `${nameOf(auto.value[0]!)} gets the remaining ${rest}.` : `The other ${auto.value.length} share the remaining ${rest}.`;
@@ -363,17 +363,19 @@ function submit() {
       <div ref="howBox" class="how" role="group" aria-labelledby="split-title">
         <div class="how-head">
           <span id="split-title">{{ heading }}</span>
-          <button type="button" class="reset" :class="{ gone: !uneven }" :disabled="!uneven" :tabindex="uneven ? 0 : -1" @click="evenOut">
-            <RotateCcw :size="12" aria-hidden="true" />Make even
-          </button>
         </div>
-        <p class="muted note" role="status">{{ hint }}</p>
         <SplitEditor :mode="mode" :people="chosen" :values="values" :total="satang" :even="!uneven" :auto="auto" :locked="touched" @set="setValue" @toggle="toggle" @lock="toggleLock" />
       </div>
       <div class="when" role="group" aria-label="Date">
         <input v-model="on" type="date" :max="today" class="field" :class="{ 'is-on': on !== today && on !== yesterday }" aria-label="Another day" />
         <button type="button" :class="{ 'is-on': on === today }" :aria-pressed="on === today" @click="on = today">Today</button>
         <button type="button" :class="{ 'is-on': on === yesterday }" :aria-pressed="on === yesterday" @click="on = yesterday">Yesterday</button>
+      </div>
+      <div class="foot">
+        <p class="muted note" role="status">{{ hint }}</p>
+        <button type="button" class="reset" :class="{ gone: !uneven }" :disabled="!uneven" :tabindex="uneven ? 0 : -1" @click="evenOut">
+            <RotateCcw :size="12" aria-hidden="true" />Make even
+          </button>
       </div>
       <div class="actions">
         <p v-if="left" class="left" role="status">
@@ -413,8 +415,10 @@ fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; bord
 .when input { flex: 1; min-width: 0; padding: 0 12px; }
 .when .is-on { border-color: var(--edge-pop); background: var(--green); }
 .hints button:active { background: var(--green); }
-.how-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
+.how-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
 .reset.gone { visibility: hidden; }
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: -4px; }
+.foot .note { flex: 1; min-width: 0; margin: 0; min-height: 2.8em; display: flex; align-items: center; }
 .reset { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 10px; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 12px; font-weight: 700; }
 .reset:active { background: var(--green); }
 .modes { margin-top: 10px; display: grid; grid-template-columns: repeat(2, 1fr); overflow: hidden; border: 1.3px solid var(--line-strong); border-radius: 8px; }
