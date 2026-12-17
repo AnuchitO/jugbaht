@@ -469,7 +469,7 @@ function renameMember(id: string, name: string) {
       <span class="gap" />
       <AppStatus :app="app" @explain="notify" />
       <button type="button" class="btn you" :aria-label="store.state.myName ? `You: ${store.state.myName}` : 'Set your name'" @click="profile = true">
-        <UserRound :size="16" aria-hidden="true" /><span>{{ store.state.myName || 'Set your name' }}</span>
+        <UserRound :size="16" aria-hidden="true" /><span>{{ store.state.myName || 'Your name' }}</span>
       </button>
       <button type="button" class="btn theme" :aria-label="theme === 'dark' ? 'Use light theme' : 'Use dark theme'" @click="toggleTheme">
         <component :is="theme === 'dark' ? Sun : Moon" :size="16" />
@@ -694,11 +694,11 @@ h1 { margin-right: 6px; min-width: 0; font-size: 25px; font-weight: 800; line-he
 .start { display: flex; flex: none; flex-direction: column; gap: 12px; width: min(420px, 100%); margin: 40px auto; padding: 24px; }
 
 .update { position: fixed; right: 14px; bottom: 14px; z-index: 55; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; border: 1.5px solid var(--ink); font-weight: 700; }
-.toast-slot { position: fixed; left: 0; right: 0; top: calc(62px + env(safe-area-inset-top)); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; z-index: 60; }
+.toast-slot { position: fixed; left: 0; right: 0; bottom: calc(88px + env(safe-area-inset-bottom)); display: flex; flex-direction: column-reverse; align-items: center; gap: 6px; pointer-events: none; z-index: 60; }
 .toast.undo { width: min(420px, calc(100vw - 24px)); min-height: 48px; padding: 0 4px 0 14px; }
 .toast.undo .btn { min-height: 38px; }
 .toast.undo span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (min-width: 801px) { .toast-slot { align-items: flex-end; top: 68px; right: 14px; left: auto; } .toast.undo { width: min(340px, calc(100vw - 28px)); } }
+@media (min-width: 801px) { .toast-slot { flex-direction: column; align-items: flex-end; bottom: auto; top: 68px; right: 14px; left: auto; } .toast.undo { width: min(340px, calc(100vw - 28px)); } }
 .unsent { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 8px 12px; border: 1.3px solid var(--warn); border-radius: 10px; font-weight: 700; }
 .blank { margin: auto; padding: 32px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
 .toast { display: flex; align-items: center; gap: 14px; margin: 0 12px; padding: 9px 9px 9px 16px; min-height: 52px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--field); box-shadow: var(--pop-shadow), 0 12px 30px -12px #0006; font-weight: 700; pointer-events: auto; }
@@ -716,7 +716,7 @@ h1 { margin-right: 6px; min-width: 0; font-size: 25px; font-weight: 800; line-he
 
 @media (max-width: 800px) {
   .app { height: auto; min-height: 100dvh; }
-  .top { flex-wrap: wrap; height: auto; gap: 8px; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left)); }
+  .top { flex-wrap: nowrap; height: auto; gap: 8px; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left)); }
   .menu, .backdrop { display: none; }
   .on-trip .top { display: none; }
   .on-trip .title .back { display: inline-grid; place-items: center; flex: none; width: 40px; height: 44px; margin-left: -8px; }
@@ -725,7 +725,8 @@ h1 { margin-right: 6px; min-width: 0; font-size: 25px; font-weight: 800; line-he
   .you { width: 38px; padding: 0; }
   .you span { display: none; }
   .on-home .you { width: auto; padding: 0 10px; }
-  .on-home .you span { display: inline; max-width: 112px; }
+  .on-home .you span { display: inline; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .brand { min-width: 0; white-space: nowrap; }
   .on-home .you svg { display: none; }
   .tabs button { padding: 0 4px; gap: 6px; min-height: 44px; }
   .you, .theme { min-height: 44px; }
