@@ -361,7 +361,7 @@ function submit() {
           </div>
           <p v-if="hint" class="muted note" role="status">{{ hint }}</p>
         </template>
-        <SplitEditor :mode="custom ? mode : 'equal'" :people="chosen" :values="values" :total="satang" :even="!uneven" @set="setValue" @toggle="toggle" />
+        <SplitEditor :mode="custom ? mode : 'equal'" :people="chosen" :values="values" :total="satang" :even="!uneven" :auto="auto" @set="setValue" @toggle="toggle" />
       </div>
       <div class="when" role="group" aria-label="Date">
         <button type="button" :class="{ 'is-on': on === today }" :aria-pressed="on === today" @click="on = today">Today</button>
