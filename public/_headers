@@ -1,4 +1,4 @@
-# Read by Cloudflare Pages and Netlify; other hosts need the same headers set in their own config.
+# Read by Cloudflare Pages and Netlify. Vercel uses vercel.json; other hosts need the same headers in their own config.
 /*
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
