@@ -1,33 +1,36 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue';
-import { ChevronDown, Link, Plus, X } from '@lucide/vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
+import { ChevronLeft, ChevronRight, Link, Plus, X } from '@lucide/vue';
 import { colorAt } from '../colors';
 import { formatBaht } from '../domain/money';
 import { NAME_LIMITS } from '../domain/ops';
 import { isPlaceholder, type Store } from '../store/trips';
 import Modal from './Modal.vue';
 
-/** Who is on the trip. Shown right after creating one, and from the people button. */
+/**
+ * Who is on the trip, in three plain screens that never share a page: the list, one person, adding someone.
+ * Whichever one is showing has a single job.
+ */
 const props = defineProps<{ store: Store; net?: Map<string, number>; focus?: string }>();
 const emit = defineEmits<{ close: []; invite: []; added: [id: string] }>();
 
 const trip = computed(() => props.store.active());
 const mine = computed(() => props.store.me());
-const person = ref('');
 const error = ref('');
-const list = useTemplateRef<HTMLElement>('list');
-/** Which person is open for changes: one at a time. */
-const editing = ref<string>();
-function toggle(id: string) {
-  editing.value = editing.value === id ? undefined : id;
+const person = ref('');
+const justAdded = ref<string[]>([]);
+/** 'list', 'add', or a member id. */
+const view = ref<string>('list');
+const who = computed(() => trip.value?.members.find((m) => m.id === view.value));
+function go(to: string) {
+  view.value = to;
   error.value = '';
-  if (editing.value) nextTick(() => list.value?.querySelector<HTMLInputElement>(`[data-member="${CSS.escape(id)}"] input`)?.focus());
+  nextTick(() => document.querySelector<HTMLInputElement>('dialog input')?.focus());
 }
-/** Opened from someone's chip: land on their field, so a name can be typed at once. */
-onMounted(() => nextTick(() => {
-  if (props.focus === '+add') document.querySelector<HTMLInputElement>('dialog form input')?.focus();
-  else if (props.focus) toggle(props.focus);
-}));
+onMounted(() => {
+  if (props.focus === '+add') go('add');
+  else if (props.focus) go(props.focus);
+});
 
 /** How each person stands, once there is something to stand on. */
 function standing(id: string): { text: string; tone: 'gets' | 'owes' | 'even' } | undefined {
@@ -50,66 +53,83 @@ function rename(id: string, event: Event) {
   input.value = isPlaceholder(now) ? '' : now;
 }
 function add() {
+  const name = person.value.trim();
   error.value = props.store.addMember(person.value);
   if (error.value) return;
   person.value = '';
+  justAdded.value.push(name);
   emit('added', trip.value!.members.at(-1)!.id);
+}
+function remove(id: string) {
+  error.value = props.store.removeMember(id);
+  if (!error.value) view.value = 'list';
 }
 </script>
 
 <template>
-  <Modal v-if="trip" :title="`People on ${trip.name}`" @close="emit('close')">
-    <p v-show="!editing" class="muted hint">People pick their own name when they join. You can add a nickname that only you see.</p>
-    <!-- Afterwards: a person reads as a person. Tap one to change only that one. -->
-    <ul ref="list" class="roster">
-      <li v-for="(m, i) in trip.members" :key="m.id" :data-member="m.id" :class="{ open: editing === m.id }">
-        <button type="button" class="row" :aria-expanded="editing === m.id" @click="toggle(m.id)">
-          <i :style="{ background: colorAt(m.slot ?? i) }" />
-          <span class="who">
-            <b :class="{ blank: isPlaceholder(m.name) }">{{ store.nicknameOf(trip.id, m.id) || m.name }}<em v-if="m.id === mine">you</em></b>
-            <small v-if="isPlaceholder(m.name) && m.id !== mine" class="todo">No name yet</small>
-            <small v-else-if="standing(m.id)" :class="standing(m.id)!.tone">{{ standing(m.id)!.text }}</small>
-            <small v-else-if="m.username">@{{ m.username }}</small>
-          </span>
-          <span class="act">{{ isPlaceholder(m.name) && m.id !== mine ? 'Add name' : named(m.name) && m.id !== mine ? 'Nickname' : 'Rename' }}<ChevronDown :size="14" aria-hidden="true" /></span>
-        </button>
-        <div v-if="editing === m.id" class="edit">
-          <label v-if="named(m.name) && m.id !== mine">
-            <span>Nickname <em>Only you see it. Everyone else still sees {{ m.name }}.</em></span>
-            <input class="field" :maxlength="NAME_LIMITS.member" autocomplete="off" data-1p-ignore data-lpignore="true" :value="store.nicknameOf(trip.id, m.id)" placeholder="e.g. Dee" @change="nickname(m.id, $event)" @keydown.enter.prevent="editing = undefined" />
-          </label>
-          <label v-else>
-            <span>{{ m.id === mine ? 'Your name on this trip' : 'Their name' }} <em v-if="m.id === mine">{{ m.username ? `@${m.username} is your username.` : 'Only on this trip.' }}</em><em v-else>Once they join they pick their own.</em></span>
-            <input class="field" :maxlength="NAME_LIMITS.member" autocomplete="off" data-1p-ignore data-lpignore="true" :value="isPlaceholder(m.name) ? '' : m.name" :placeholder="m.id === mine ? 'Your name' : m.name" @change="rename(m.id, $event)" @keydown.enter.prevent="editing = undefined" />
-          </label>
-          <button v-if="m.id !== mine" type="button" class="remove" @click="error = store.removeMember(m.id)"><X :size="13" aria-hidden="true" />Remove {{ m.name }} from this trip</button>
-        </div>
-      </li>
-    </ul>
-    <form @submit.prevent="add">
-      <input v-model="person" class="field" :maxlength="NAME_LIMITS.member" aria-label="Name of person to add" placeholder="Add someone" />
-      <button type="submit" class="btn"><Plus :size="15" aria-hidden="true" />Add</button>
-    </form>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <div class="foot">
-      <button type="button" class="btn" @click="emit('invite')"><Link :size="14" aria-hidden="true" />Send trip link</button>
-      <button type="button" class="btn btn--pop" @click="emit('close')">Done</button>
-    </div>
+  <Modal v-if="trip" :title="view === 'list' ? `People on ${trip.name}` : view === 'add' ? 'Add someone' : (store.nicknameOf(trip.id, who?.id ?? '') || who?.name || '')" @close="emit('close')">
+    <!-- 1. The list: read it, pick someone, or choose what to do next. -->
+    <template v-if="view === 'list'">
+      <ul class="roster">
+        <li v-for="(m, i) in trip.members" :key="m.id">
+          <button type="button" class="row" @click="go(m.id)">
+            <i :style="{ background: colorAt(m.slot ?? i) }" />
+            <span class="who">
+              <b :class="{ blank: isPlaceholder(m.name) }">{{ store.nicknameOf(trip.id, m.id) || m.name }}<em v-if="m.id === mine">you</em></b>
+              <small v-if="isPlaceholder(m.name) && m.id !== mine" class="todo">No name yet</small>
+              <small v-else-if="standing(m.id)" :class="standing(m.id)!.tone">{{ standing(m.id)!.text }}</small>
+              <small v-else-if="m.username">@{{ m.username }}</small>
+            </span>
+            <ChevronRight :size="16" class="go" aria-hidden="true" />
+          </button>
+        </li>
+      </ul>
+      <div class="foot">
+        <button type="button" class="btn" @click="go('add')"><Plus :size="14" aria-hidden="true" />Add person</button>
+        <button type="button" class="btn" @click="emit('invite')"><Link :size="14" aria-hidden="true" />Invite link</button>
+      </div>
+      <button type="button" class="btn btn--pop" data-first @click="emit('close')">Done</button>
+    </template>
+
+    <!-- 2. One person: one field, one way back. -->
+    <template v-else-if="who">
+      <button type="button" class="back" @click="go('list')"><ChevronLeft :size="15" aria-hidden="true" />People</button>
+      <form class="one" @submit.prevent="go('list')">
+        <label v-if="named(who.name) && who.id !== mine">
+          <span>Nickname <em>Only you see it. Everyone else still sees {{ who.name }}{{ who.username ? ` (@${who.username})` : '' }}.</em></span>
+          <input class="field" :maxlength="NAME_LIMITS.member" autocomplete="off" data-1p-ignore data-lpignore="true" :value="store.nicknameOf(trip.id, who.id)" placeholder="e.g. Dee" @change="nickname(who.id, $event)" />
+        </label>
+        <label v-else>
+          <span>{{ who.id === mine ? 'Your name on this trip' : 'Their name' }} <em v-if="who.id === mine">{{ who.username ? `@${who.username} is your username.` : 'Only on this trip.' }}</em><em v-else>Once they join they pick their own.</em></span>
+          <input class="field" :maxlength="NAME_LIMITS.member" autocomplete="off" data-1p-ignore data-lpignore="true" :value="isPlaceholder(who.name) ? '' : who.name" :placeholder="who.id === mine ? 'Your name' : who.name" @change="rename(who.id, $event)" />
+        </label>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <button type="submit" class="btn btn--pop">Save</button>
+      </form>
+      <button v-if="who.id !== mine" type="button" class="remove" @click="remove(who.id)"><X :size="13" aria-hidden="true" />Remove {{ who.name }} from this trip</button>
+    </template>
+
+    <!-- 3. Adding: a name and nothing else. -->
+    <template v-if="view === 'add'">
+      <button type="button" class="back" @click="go('list')"><ChevronLeft :size="15" aria-hidden="true" />People</button>
+      <form class="one" @submit.prevent="add">
+        <label>
+          <span>Name <em>They can pick their own when they join.</em></span>
+          <input v-model="person" class="field" :maxlength="NAME_LIMITS.member" autocomplete="off" data-1p-ignore data-lpignore="true" placeholder="e.g. Kim" />
+        </label>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <p v-else-if="justAdded.length" class="muted">Added {{ justAdded.join(', ') }}. Add another, or go back.</p>
+        <button type="submit" class="btn btn--pop">Add</button>
+      </form>
+    </template>
   </Modal>
 </template>
 
 <style scoped>
-ul { margin: 0; padding: 2px; overflow: auto; list-style: none; }
-/* With the keyboard up every line counts: the names matter, the explanation can wait. */
-:global([data-keyboard]) .hint { display: none; }
-i { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 1.3px solid var(--edge); }
-
-/* After that: people, not form fields. Only the open person shows a field. */
-.roster li { border-radius: 12px; }
-.roster li.open { background: var(--field); }
-.row { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 52px; padding: 6px 10px; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; border-radius: 12px; }
-.row:hover { background: color-mix(in srgb, var(--field) 70%, transparent); }
-.row i { width: 14px; height: 14px; }
+.roster { margin: 0; padding: 2px; overflow: auto; list-style: none; }
+i { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 1.3px solid var(--edge); }
+.row { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 54px; padding: 6px 10px; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; border-radius: 12px; }
+.row:hover { background: var(--field); }
 .who { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.25; }
 .who b { overflow-wrap: anywhere; font-size: 15px; }
 .who b.blank { color: var(--muted); font-weight: 600; }
@@ -118,15 +138,14 @@ i { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 1.3px sol
 .who small.gets { color: var(--green-ink); }
 .who small.owes { color: var(--bad); }
 .who small.todo { color: var(--ink); }
-.act { display: inline-flex; flex: none; align-items: center; gap: 3px; font-size: 12px; font-weight: 700; color: var(--muted); }
-.row[aria-expanded='true'] .act svg { transform: rotate(180deg); }
-.edit { display: flex; flex-direction: column; gap: 10px; padding: 2px 10px 12px 35px; }
-.edit label { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 700; }
-.edit label em { display: block; font-style: normal; font-weight: 500; color: var(--muted); font-size: 11.5px; }
-.remove { display: inline-flex; align-self: flex-start; align-items: center; gap: 5px; padding: 6px 0; border: 0; background: none; color: var(--bad); font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-
-form { display: flex; gap: 6px; }
-form .btn { flex: none; }
+.go { flex: none; opacity: .55; }
 .foot { display: flex; gap: 8px; }
-.foot .btn--pop { flex: 1; }
+.foot .btn { flex: 1; }
+
+.back { display: inline-flex; align-self: flex-start; align-items: center; gap: 2px; padding: 4px 6px 4px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.back:hover { color: var(--ink); }
+.one { display: flex; flex-direction: column; gap: 12px; }
+.one label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; }
+.one label em { display: block; font-style: normal; font-weight: 500; color: var(--muted); font-size: 12px; }
+.remove { display: inline-flex; align-self: flex-start; align-items: center; gap: 5px; padding: 6px 0; border: 0; background: none; color: var(--bad); font: inherit; font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 </style>
