@@ -194,7 +194,7 @@ function setMode(next: SplitMode) {
 function evenOut() {
   gesture = undefined;
   custom.value = false;
-  mode.value = 'exact';
+  mode.value = 'shares';
   kept = {};
   values.value = {};
   touched.value = [];

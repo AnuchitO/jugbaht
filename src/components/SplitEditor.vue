@@ -69,11 +69,11 @@ function sub(id: string): string {
   return '';
 }
 
-/** How many people's worth this is: 1 is one person, 2 pays double, 0 skipped it. */
-function countOf(v: number) {
-  if (!v) return 'skipped';
-  const n = v / 100;
-  return n === 1 ? '1 person' : `${n === 0.5 ? '½' : n} people`;
+/** Their part of the bill, as a percentage. */
+function share(id: string) {
+  if (!props.total) return '';
+  const p = Math.round(((owed.value.get(id) ?? 0) / props.total) * 1000) / 10;
+  return `${p}%`;
 }
 /** Holding + or − keeps going, faster the longer it is held. */
 let repeat: ReturnType<typeof setTimeout> | undefined;
@@ -137,8 +137,8 @@ function typedAmount(id: string, event: Event) {
           />
         </label>
         <span v-else class="owes">
-          <small v-if="value(p.id) !== 100" class="tag" :class="{ skip: !value(p.id) }">{{ countOf(value(p.id)) }}</small>
           <strong class="baht">{{ total ? formatBaht(owed.get(p.id) ?? 0) : '' }}</strong>
+          <small class="tag" :class="{ skip: !value(p.id) }">{{ share(p.id) }}</small>
         </span>
 
         <template v-if="mode === 'shares'">
@@ -187,7 +187,7 @@ li.taking { background: color-mix(in srgb, var(--who) 16%, transparent); }
 
 .owes { grid-area: amt; justify-self: end; display: flex; align-items: center; gap: 10px; font-size: 17px; font-variant-numeric: tabular-nums; }
 .baht { min-width: 5.6em; text-align: right; }
-.tag { padding: 2px 9px; border-radius: 999px; background: color-mix(in srgb, var(--who) 24%, transparent); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.tag { min-width: 4.4em; padding: 2px 8px; text-align: center; border-radius: 999px; background: color-mix(in srgb, var(--who) 24%, transparent); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .tag.skip { background: var(--field); color: var(--muted); }
 .shares .stepper { grid-area: stepper; }
 .shares .owes { grid-area: auto; grid-column: 1 / -1; grid-row: 1; }
