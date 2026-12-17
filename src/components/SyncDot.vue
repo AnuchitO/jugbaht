@@ -8,7 +8,27 @@ import { online } from '../pwa';
 /** A small dot by the trip name: grey until everything is synced, then green. Tap to see what it means. */
 const props = defineProps<{ app: App }>();
 const open = ref(false);
-const dot = computed(() => syncDot({ status: props.app.sync.status.value, online: online.value, waiting: props.app.store.state.waiting }));
+const real = computed(() => syncDot({ status: props.app.sync.status.value, online: online.value, waiting: props.app.store.state.waiting }));
+
+/** A real sync can finish too fast to notice, so a tap shows "working" for a moment, long enough to trust and walk away from. */
+const MIN_BUSY_MS = 1600;
+const trying = ref(false);
+const dot = computed(() => (trying.value
+  ? { state: 'syncing' as const, title: 'Syncing…', text: 'Sending and fetching the latest changes. You can close this and carry on.', refresh: false }
+  : real.value));
+
+async function syncNow() {
+  if (trying.value) return;
+  trying.value = true;
+  const started = Date.now();
+  props.app.sync.now();
+  // Stay "working" for the minimum, and for as long as a real sync is still running.
+  while (Date.now() - started < MIN_BUSY_MS || props.app.sync.status.value === 'syncing') {
+    await new Promise((done) => setTimeout(done, 200));
+    if (Date.now() - started > 15000) break;
+  }
+  trying.value = false;
+}
 </script>
 
 <template>
@@ -21,8 +41,8 @@ const dot = computed(() => syncDot({ status: props.app.sync.status.value, online
       <div class="tip card" role="dialog" :aria-label="dot.title">
         <p class="head"><i class="dot" :class="dot.state" aria-hidden="true" /><b>{{ dot.title }}</b></p>
         <p class="body">{{ dot.text }}</p>
-        <button v-if="dot.refresh" type="button" class="btn" @click="app.sync.now()">
-          <RefreshCw :size="15" aria-hidden="true" />Sync now
+        <button v-if="dot.refresh || trying" type="button" class="btn" :disabled="trying" @click="syncNow">
+          <RefreshCw :size="15" :class="{ spin: trying }" aria-hidden="true" />{{ trying ? 'Syncing…' : 'Sync now' }}
         </button>
       </div>
     </template>
@@ -40,5 +60,7 @@ const dot = computed(() => syncDot({ status: props.app.sync.status.value, online
 .head { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; }
 .body { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
 @keyframes pulse { 50% { opacity: .25; } }
-@media (prefers-reduced-motion: reduce) { .dot.syncing { animation: none; } }
+.spin { animation: turn .9s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .dot.syncing, .spin { animation: none; } }
 </style>
