@@ -31,10 +31,12 @@ const sliding = computed(() => props.mode === 'exact');
 
 /** Bigger bills take bigger steps, so a finger lands on round numbers. */
 const step = computed(() => {
-  if (props.mode === 'shares') return 100;
+  if (props.mode === 'shares') return 50;
   const total = props.total ?? 0;
   return total <= 20_000 ? 100 : total <= 200_000 ? 500 : total <= 1_000_000 ? 1000 : 5000;
 });
+/** Sliders cover up to 4 portions, and further if someone was given more with +. */
+const portionReach = computed(() => Math.max(400, Math.ceil(Math.max(0, ...props.people.map((p) => props.values[p.id] ?? 0)) / 100) * 100));
 const reach = computed(() => Math.ceil(max.value / step.value) * step.value);
 
 const owed = computed(() => {
@@ -62,7 +64,7 @@ const takingUp = (id: string) => holding.value !== undefined && holding.value !=
 
 /** The small line under a name. */
 function sub(id: string): string {
-  if (props.mode === 'shares') return props.total ? formatBaht(owed.value.get(id) ?? 0) : '';
+  if (props.mode === 'shares') return '';
   if (props.mode === 'exact') return props.total ? `${percent(id)}%${props.auto?.includes(id) ? ' · automatic' : ''}` : '';
   return '';
 }
@@ -79,17 +81,10 @@ function typedAmount(id: string, event: Event) {
   if (input.value.trim() && Number.isFinite(number) && Math.round(number * 100) !== was) change(id, Math.round(number * 100), true);
   else input.value = show(was);
 }
-function typedShares(id: string, event: Event) {
-  const input = event.target as HTMLInputElement;
-  const text = plainNumber(input.value);
-  const number = Number(text);
-  if (text && Number.isFinite(number)) change(id, Math.round(number * 100), true);
-  input.value = show(value(id));
-}
 </script>
 
 <template>
-  <ul :class="{ plain: mode === 'equal' }">
+  <ul :class="{ plain: mode === 'equal', shares: mode === 'shares' }">
     <li v-for="p in people" :key="p.id" :class="{ out: !p.included, taking: p.included && takingUp(p.id) }" :style="{ '--who': p.color }">
       <label class="who">
         <input type="checkbox" :checked="p.included" @change="emit('toggle', p.id)" />
@@ -116,28 +111,26 @@ function typedShares(id: string, event: Event) {
             :aria-label="`${p.name}, baht`" @focus="($event.target as HTMLInputElement).select()" @change="typedAmount(p.id, $event)"
           />
         </label>
-        <div v-else class="stepper">
-          <button type="button" :disabled="disabled || !value(p.id)" :aria-label="`Less for ${p.name}`" @click="nudge(p.id, -1)">
-            <Minus :size="15" :stroke-width="3" aria-hidden="true" />
-          </button>
-          <label>
-            <input
-              inputmode="decimal" :value="show(value(p.id))" :disabled="disabled" :aria-label="`${p.name}, shares`"
-              @focus="($event.target as HTMLInputElement).select()" @change="typedShares(p.id, $event)"
-            />
-          </label>
-          <button type="button" :disabled="disabled || value(p.id) >= max" :aria-label="`More for ${p.name}`" @click="nudge(p.id, 1)">
-            <Plus :size="15" :stroke-width="3" aria-hidden="true" />
-          </button>
-        </div>
+        <strong v-else class="owes">{{ total ? formatBaht(owed.get(p.id) ?? 0) : '' }}</strong>
 
-        <input
-          v-if="sliding" class="slide" type="range" min="0" :max="reach" :step="step" :value="value(p.id)"
-          :disabled="disabled" :aria-label="`Drag to set ${p.name}`"
-          :style="{ '--at': `${reach ? Math.min(100, (value(p.id) / reach) * 100) : 0}%` }"
-          @pointerdown="holding = p.id" @pointerup="holding = undefined" @pointercancel="holding = undefined" @blur="holding = undefined"
-          @input="change(p.id, Number(($event.target as HTMLInputElement).value))"
-        />
+        <template v-if="mode === 'shares'">
+          <input
+            class="slide" type="range" min="0" :max="portionReach" step="50" :value="value(p.id)" :aria-label="`Portions for ${p.name}`"
+            :style="{ '--at': `${Math.min(100, (value(p.id) / portionReach) * 100)}%` }"
+            @pointerdown="holding = p.id" @pointerup="holding = undefined" @pointercancel="holding = undefined" @blur="holding = undefined"
+            @input="change(p.id, Number(($event.target as HTMLInputElement).value))"
+          />
+          <div class="stepper">
+            <span class="portions" :aria-label="`${show(value(p.id))} portions`">{{ show(value(p.id)) }}<small>×</small></span>
+            <button type="button" :disabled="!value(p.id)" :aria-label="`Less for ${p.name}`" @click="nudge(p.id, -1)">
+              <Minus :size="16" :stroke-width="3" aria-hidden="true" />
+            </button>
+            <button type="button" :disabled="value(p.id) >= max" :aria-label="`More for ${p.name}`" @click="nudge(p.id, 1)">
+              <Plus :size="16" :stroke-width="3" aria-hidden="true" />
+            </button>
+          </div>
+        </template>
+
       </template>
     </li>
   </ul>
@@ -146,7 +139,9 @@ function typedShares(id: string, event: Event) {
 <style scoped>
 ul { margin: 0; padding: 0; list-style: none; }
 /* One person: who, a lock, their figure, and under it the slider. */
-li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: 'who lock amt' 'slide slide slide'; align-items: center; column-gap: 8px; padding: 2px 8px 0; margin: 0 -8px; border-radius: 12px; transition: background-color .12s ease; }
+li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: 'who lock amt' 'slide slide slide';
+}
+.shares li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'who amt' 'slide stepper'; row-gap: 0; align-items: center; column-gap: 8px; padding: 2px 8px 0; margin: 0 -8px; border-radius: 12px; transition: background-color .12s ease; }
 li.taking { background: color-mix(in srgb, var(--who) 16%, transparent); }
 .plain li { grid-template-areas: 'who amt'; grid-template-columns: minmax(0, 1fr) auto; }
 .who { grid-area: who; position: relative; display: flex; align-items: center; gap: 11px; min-width: 0; min-height: 44px; cursor: pointer; }
@@ -163,6 +158,10 @@ li.taking { background: color-mix(in srgb, var(--who) 16%, transparent); }
 .lock.on { border-color: var(--edge-pop); background: var(--green); color: var(--green-ink); }
 .lock:not(.on):active { background: var(--field); }
 
+.owes { grid-area: amt; justify-self: end; font-size: 17px; font-variant-numeric: tabular-nums; }
+.shares .stepper { grid-area: stepper; }
+.portions { min-width: 44px; padding-right: 6px; text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
+.portions small { margin-left: 1px; color: var(--muted); font-weight: 600; }
 .amt, .stepper { grid-area: amt; display: inline-flex; align-items: center; height: 42px; border: 1.3px solid var(--line-strong); border-radius: 12px; background: var(--field); font-variant-numeric: tabular-nums; }
 .amt { gap: 4px; padding: 0 12px; font-weight: 700; }
 .amt:focus-within, .stepper:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }

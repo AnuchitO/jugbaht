@@ -125,7 +125,7 @@ function reset() {
   amount.value = e ? (e.amount % 100 ? (e.amount / 100).toFixed(2) : String(e.amount / 100)) : '';
   paidBy.value = e?.paidBy ?? props.me ?? (ids().includes(paidBy.value) ? paidBy.value : ids()[0] ?? '');
   split.value = e ? [...e.splitBetween] : ids();
-  mode.value = e ? (e.split?.mode === 'shares' ? 'shares' : 'exact') : preferred();
+  mode.value = e ? (e.split?.mode === 'shares' ? 'shares' : e.split ? 'exact' : 'shares') : 'shares';
   // An old percent split opens as the amounts it works out to.
   values.value = e?.split?.mode === 'percent' ? Object.fromEntries(expenseShares(e)) : { ...e?.split?.values };
   // A saved split is all deliberate, so adjust it one person at a time.
@@ -152,7 +152,7 @@ watch(() => props.me, (me) => { if (me && !props.editing) paidBy.value = me; });
 
 const satang = computed(() => parseAmount(amount.value));
 /** True once anyone's figure was set by hand. Until then every split is an even one. */
-const uneven = computed(() => touched.value.length > 0 || mode.value === 'shares' && people.value.some((id) => (values.value[id] ?? 100) !== 100));
+const uneven = computed(() => mode.value === 'shares' ? people.value.some((id) => (values.value[id] ?? 100) !== 100) : touched.value.length > 0);
 // Keep the trip's member order so leftover satang are assigned the same way every time.
 const people = computed(() => ids().filter((id) => split.value.includes(id)));
 
@@ -243,7 +243,7 @@ const auto = computed(() => (summed.value && whole.value && touched.value.length
   ? people.value.filter((id) => !touched.value.includes(id)) : []));
 const nameOf = (id: string) => props.members.find((m) => m.id === id)?.name ?? '';
 const heading = computed(() => {
-  if (custom.value) return 'Split your way';
+  if (uneven.value) return 'Split your way';
   const n = people.value.length;
   if (!n) return 'Split between nobody yet';
   if (n === 1) return `Just ${nameOf(people.value[0]!)}`;
@@ -254,7 +254,7 @@ const hint = computed(() => {
   if (mode.value === 'exact' && !satang.value) return 'Enter the amount first.';
   if (stuck.value) return 'Everyone else is locked. Unlock someone to move money.';
   if (left.value) return '';
-  if (!uneven.value) return mode.value === 'shares' ? 'Give someone 2 shares and they pay twice as much.' : 'Drag a slider or type an amount.';
+  if (!uneven.value) return mode.value === 'shares' ? 'Slide or tap + for anyone who had more. 0 means they skipped it.' : 'Drag a slider or type an amount.';
   if (!auto.value.length) return '';
   const rest = formatBaht(auto.value.reduce((sum, id) => sum + (values.value[id] ?? 0), 0));
   return auto.value.length === 1 ? `${nameOf(auto.value[0]!)} gets the remaining ${rest}.` : `The other ${auto.value.length} share the remaining ${rest}.`;
@@ -298,7 +298,7 @@ function submit() {
   if (!satang.value) error.value = amountProblem(amount.value);
   else if (!split.value.length) error.value = 'Pick at least one person to split between.';
   else if (!paying.value.length) error.value = 'Give at least one person more than zero.';
-  else if (paying.value.length < people.value.length) {
+  else if (mode.value !== 'shares' && paying.value.length < people.value.length) {
     const none = people.value.filter((id) => !paying.value.includes(id)).map(nameOf).join(', ');
     const one = people.value.length - paying.value.length === 1;
     error.value = `${none} ${one ? 'is ticked but has' : 'are ticked but have'} 0. Give ${one ? 'them' : 'each'} an amount, or untick.`;
@@ -362,18 +362,12 @@ function submit() {
       <div ref="howBox" class="how" role="group" aria-labelledby="split-title">
         <div class="how-head">
           <span id="split-title">{{ heading }}</span>
-          <button v-if="custom" type="button" class="reset" @click="evenOut">
+          <button v-if="uneven" type="button" class="reset" @click="evenOut">
             <RotateCcw :size="12" aria-hidden="true" />Make even
           </button>
         </div>
-        <div class="modes">
-          <button
-            v-for="m in modes" :key="m.id" type="button" :class="{ 'is-on': mode === m.id }"
-            :aria-pressed="mode === m.id" @click="setMode(m.id)"
-          >{{ m.label }}</button>
-        </div>
         <p v-if="hint" class="muted note" role="status">{{ hint }}</p>
-        <SplitEditor :mode="custom || mode === 'exact' ? mode : 'equal'" :people="chosen" :values="values" :total="satang" :even="!uneven" :auto="auto" :locked="touched" @set="setValue" @toggle="toggle" @lock="toggleLock" />
+        <SplitEditor :mode="mode" :people="chosen" :values="values" :total="satang" :even="!uneven" :auto="auto" :locked="touched" @set="setValue" @toggle="toggle" @lock="toggleLock" />
       </div>
       <div class="when" role="group" aria-label="Date">
         <button type="button" :class="{ 'is-on': on === today }" :aria-pressed="on === today" @click="on = today">Today</button>
