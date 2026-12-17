@@ -36,7 +36,7 @@ function versionOf(draft: ReturnType<Drafts['get']>, expenseId: string): Expense
 }
 
 const fingerprint = (e: Expense) => JSON.stringify([
-  e.title, e.amount, e.paidBy, [...e.splitBetween].sort(), e.split?.mode,
+  e.title, e.amount, e.on, e.paidBy, [...e.splitBetween].sort(), e.split?.mode,
   e.split && Object.entries(e.split.values).sort(),
 ]);
 const sameExpense = (a: Expense | null, b: Expense | null) => (a && b ? fingerprint(a) === fingerprint(b) : a === b);

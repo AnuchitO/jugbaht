@@ -6,6 +6,7 @@ import { fill, rebalance, refit, type Values } from '../domain/rebalance';
 import { expenseShares, weighted } from '../domain/settle';
 import type { Expense, Member, SplitMode } from '../domain/types';
 import { colorAt } from '../colors';
+import { dayOf, localDay } from '../domain/day';
 import { forTime, suggestNames } from '../domain/suggest';
 import SplitEditor from './SplitEditor.vue';
 
@@ -14,6 +15,10 @@ const emit = defineEmits<{ save: [input: Omit<Expense, 'id' | 'createdAt'>, id?:
 
 const title = ref('');
 const amount = ref('');
+/** The day it was spent: today unless someone says otherwise. */
+const on = ref(localDay(new Date()));
+const today = ref(localDay(new Date()));
+const yesterday = computed(() => { const d = new Date(`${today.value}T12:00`); d.setDate(d.getDate() - 1); return localDay(d); });
 const paidBy = ref('');
 const split = ref<string[]>([]);
 const error = ref('');
@@ -115,6 +120,8 @@ function restoreDraft() {
 function reset() {
   const e = props.editing;
   title.value = e?.title ?? '';
+  today.value = localDay(new Date());
+  on.value = e ? dayOf(e) || today.value : today.value;
   amount.value = e ? (e.amount % 100 ? (e.amount / 100).toFixed(2) : String(e.amount / 100)) : '';
   paidBy.value = e?.paidBy ?? props.me ?? (ids().includes(paidBy.value) ? paidBy.value : ids()[0] ?? '');
   split.value = e ? [...e.splitBetween] : ids();
@@ -286,6 +293,7 @@ function submit() {
     emit('save', {
       title: title.value.trim() || 'Expense',
       amount: satang.value,
+      on: /^\d{4}-\d{2}-\d{2}$/.test(on.value) && on.value <= today.value ? on.value : today.value,
       paidBy: paidBy.value,
       splitBetween: paying.value,
       // Everyone given the same is just an equal split, and stays editable as one.
@@ -336,6 +344,11 @@ function submit() {
           <span><i :style="{ background: colorAt(m.slot ?? i) }" />{{ m.name }}<small v-if="m.id === me">(you)</small></span>
         </label>
       </fieldset>
+      <div class="when" role="group" aria-label="Date">
+        <button type="button" :class="{ 'is-on': on === today }" :aria-pressed="on === today" @click="on = today">Today</button>
+        <button type="button" :class="{ 'is-on': on === yesterday }" :aria-pressed="on === yesterday" @click="on = yesterday">Yesterday</button>
+        <input v-model="on" type="date" :max="today" class="field" :class="{ 'is-on': on !== today && on !== yesterday }" aria-label="Another day" />
+      </div>
       <div ref="howBox" class="how" role="group" aria-labelledby="split-title">
         <div class="how-head">
           <span id="split-title">{{ heading }}</span>
@@ -390,6 +403,10 @@ fieldset { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; bord
 .choice input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
 .hints { display: flex; gap: 8px; margin-top: -6px; padding-bottom: 2px; overflow-x: auto; scrollbar-width: none; }
 .hints button { flex: none; min-height: 38px; max-width: 100%; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 13.5px; font-weight: 600; }
+.when { display: flex; align-items: center; gap: 8px; }
+.when button, .when input { flex: none; min-height: 40px; padding: 0 14px; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 13.5px; font-weight: 600; }
+.when input { flex: 1; min-width: 0; padding: 0 12px; }
+.when .is-on { border-color: var(--ink); background: var(--green); }
 .hints button:active { background: var(--green); }
 .how-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
 .reset { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 10px; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 12px; font-weight: 700; }

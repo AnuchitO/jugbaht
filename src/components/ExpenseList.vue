@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { colorAt } from '../colors';
+import { dayOf, daysAgo } from '../domain/day';
 import { formatBaht } from '../domain/money';
 import { expenseShares } from '../domain/settle';
 import type { Expense, Member } from '../domain/types';
@@ -31,21 +32,22 @@ function how(e: Expense) {
   return n === props.members.length ? '' : ` · ${n} ${n === 1 ? 'person' : 'people'}`;
 }
 
-const day = (iso: string) => {
-  const d = new Date(iso);
-  if (Number.isNaN(+d)) return '';
-  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const days = Math.round((start(new Date()) - start(d)) / 86_400_000);
+const day = (key: string) => {
+  if (!key) return '';
+  const days = daysAgo(key);
   if (days === 0) return 'Today';
   if (days === 1) return 'Yesterday';
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(days > 300 ? { year: 'numeric' } : {}) });
+  const [y, m, d] = key.split('-').map(Number) as [number, number, number];
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(days > 300 ? { year: 'numeric' } : {}) });
 };
 
 /** Newest first, with a heading for each day. */
 const groups = computed(() => {
   const out: { day: string; items: Expense[] }[] = [];
-  for (const e of [...props.expenses].reverse()) {
-    const label = day(e.createdAt);
+  // Newest day first; within a day, the latest entered first.
+  const ordered = [...props.expenses].reverse().sort((a, b) => dayOf(b).localeCompare(dayOf(a)));
+  for (const e of ordered) {
+    const label = day(dayOf(e));
     const last = out.at(-1);
     if (last && last.day === label) last.items.push(e);
     else out.push({ day: label, items: [e] });

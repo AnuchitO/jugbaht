@@ -27,6 +27,8 @@ export interface Expense {
   splitBetween: string[];
   /** Absent means split equally. */
   split?: Split;
+  /** The day it was spent, as 2026-12-17. Absent means the day it was entered. */
+  on?: string;
   createdAt: string;
 }
 
