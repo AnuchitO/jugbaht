@@ -95,3 +95,39 @@ export function slide(values: Values, ids: string[], total: number, id: string, 
   for (const [other, value] of splitShares(room - mine, free)) out[other] = value;
   return out;
 }
+
+/**
+ * Portions. Someone was moved to `next` portions. People already set by hand keep their
+ * percentage of the bill, so their portions stretch with the total; everyone else keeps
+ * their portions and simply ends up with a different percentage. With nobody free to take
+ * the difference, only the one person changes.
+ */
+export function adjust(values: Values, ids: string[], id: string, next: number, locked: string[]): Values {
+  const out: Values = Object.fromEntries(ids.map((i) => [i, values[i] ?? 0]));
+  out[id] = next;
+  const others = ids.filter((o) => o !== id);
+  const held = others.filter((o) => locked.includes(o));
+  const free = others.filter((o) => !locked.includes(o));
+  const total = sumOf(values, ids);
+  const freeSum = sumOf(values, free);
+  if (!held.length || !freeSum || total <= 0) return out;
+  const heldShare = sumOf(values, held) / total;
+  if (heldShare >= 0.999) return out;
+  const grown = (next + freeSum) / (1 - heldShare);
+  for (const o of held) out[o] = Math.round(((values[o] ?? 0) / total) * grown);
+  return out;
+}
+
+/** The portions that give `id` this share of the bill (percent, 0–100), keeping set people where they are. */
+export function portionsFor(values: Values, ids: string[], id: string, percent: number, locked: string[]): number {
+  const others = ids.filter((o) => o !== id);
+  const held = others.filter((o) => locked.includes(o));
+  const free = others.filter((o) => !locked.includes(o));
+  const total = sumOf(values, ids);
+  const freeSum = sumOf(values, free);
+  let p = Math.min(percent, 99) / 100;
+  if (!held.length || !freeSum || total <= 0) return Math.round((p / (1 - p)) * sumOf(values, others));
+  const heldShare = sumOf(values, held) / total;
+  p = Math.min(p, Math.max(0, 1 - heldShare - 0.02));
+  return Math.round((p * freeSum) / (1 - heldShare - p));
+}

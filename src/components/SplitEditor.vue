@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Check, Lock, LockOpen, Minus, Plus } from '@lucide/vue';
 import { formatBaht, plainNumber } from '../domain/money';
+import { portionsFor } from '../domain/rebalance';
 import { MAX_SHARES } from '../domain/ops';
 import { expenseShares, splitShares } from '../domain/settle';
 import type { SplitMode } from '../domain/types';
@@ -69,15 +70,42 @@ function sub(id: string): string {
   return '';
 }
 
+/**
+ * A quick tap on a slider opens the percentages; holding and dragging moves it as usual.
+ * Until the finger has travelled a little, the slider's own jump to the tapped spot is ignored.
+ */
+let press: { id: string; x: number; y: number; at: number; moved: boolean } | undefined;
+const DRAG = 8;
+function touchDown(id: string, event: PointerEvent) {
+  holding.value = id;
+  press = { id, x: event.clientX, y: event.clientY, at: Date.now(), moved: false };
+}
+function touchMove(event: PointerEvent) {
+  if (press && !press.moved && Math.hypot(event.clientX - press.x, event.clientY - press.y) > DRAG) press.moved = true;
+}
+function touchUp(id: string, event: PointerEvent) {
+  holding.value = undefined;
+  const tap = press && !press.moved && Date.now() - press.at < 500;
+  press = undefined;
+  if (!tap) return;
+  // Put the thumb back where it was: the browser moved it to the tapped spot.
+  (event.target as HTMLInputElement).value = String(value(id));
+  picking.value = picking.value === id ? undefined : id;
+}
+function touchCancel() { holding.value = undefined; press = undefined; }
+function slid(id: string, event: Event) {
+  if (press && !press.moved) return;
+  change(id, Number((event.target as HTMLInputElement).value));
+}
 /** Common shares to jump straight to. */
 const PERCENTS = [5, 10, 15, 20, 25, 50];
 const picking = ref<string>();
 /** What everyone else has between them, in portions. */
 const others = (id: string) => props.people.filter((p) => p.included && p.id !== id).reduce((sum, p) => sum + (props.values[p.id] ?? 0), 0);
-/** Give them that percentage of the bill: the others keep their portions, so theirs is worked out to fit. */
+const includedIds = computed(() => props.people.filter((p) => p.included).map((p) => p.id));
+/** Give them that percentage of the bill. People already set keep theirs. */
 function pickPercent(id: string, percent: number) {
-  const rest = others(id);
-  if (rest) change(id, Math.round((percent / (100 - percent)) * rest));
+  if (others(id)) change(id, portionsFor(props.values, includedIds.value, id, percent, (props.locked ?? []).filter((l) => l !== id)));
   picking.value = undefined;
 }
 onMounted(() => document.addEventListener('click', closePicker));
@@ -165,8 +193,9 @@ function typedAmount(id: string, event: Event) {
           <input
             class="slide" type="range" min="0" :max="portionReach" step="50" :value="value(p.id)" :aria-label="`Portions for ${p.name}`"
             :style="{ '--at': `${Math.min(100, (value(p.id) / portionReach) * 100)}%` }"
-            @pointerdown="holding = p.id" @pointerup="holding = undefined" @pointercancel="holding = undefined" @blur="holding = undefined"
-            @input="change(p.id, Number(($event.target as HTMLInputElement).value))"
+            @pointerdown="touchDown(p.id, $event)" @pointermove="touchMove($event)" @pointerup="touchUp(p.id, $event)"
+            @pointercancel="touchCancel" @blur="holding = undefined"
+            @input="slid(p.id, $event)"
           />
           <div class="stepper">
             <button type="button" :disabled="!value(p.id)" :aria-label="`Less for ${p.name}`" @pointerdown="hold(p.id, -1, $event)" @click="keyboardTap(p.id, -1, $event)" @contextmenu.prevent>

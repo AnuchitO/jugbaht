@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { RotateCcw, Trash2 } from '@lucide/vue';
 import { amountProblem, formatBaht, parseAmount } from '../domain/money';
-import { fill, refit, slide, type Values } from '../domain/rebalance';
+import { adjust, fill, refit, slide, type Values } from '../domain/rebalance';
 import { expenseShares, weighted } from '../domain/settle';
 import type { Expense, Member, SplitMode } from '../domain/types';
 import { colorAt } from '../colors';
@@ -219,7 +219,11 @@ const stuck = ref(false);
 function setValue(id: string, next: number, typed: boolean) {
   error.value = '';
   custom.value = true;
-  if (mode.value === 'shares') values.value = { ...values.value, [id]: next };
+  if (mode.value === 'shares') {
+    // People already set keep their percentage; this one moves and the rest follow.
+    if (!gesture || gesture.id !== id) gesture = { id, values: { ...values.value }, touched: [...touched.value], at: 0 };
+    values.value = adjust(gesture.values, people.value, id, next, gesture.touched.filter((t) => t !== id));
+  }
   else if (typed) {
     gesture = undefined;
     values.value = fill(values.value, people.value, whole.value, id, next, touched.value);

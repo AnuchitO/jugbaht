@@ -76,3 +76,29 @@ describe('slide', () => {
     expect(slide(even, ids, 45000, 'a', 20000, ['b', 'c', 'd'])).toBeUndefined();
   });
 });
+
+import { adjust, portionsFor } from '../src/domain/rebalance';
+describe('adjust portions', () => {
+  const p = ['a', 'b', 'c', 'd'];
+  const even4 = { a: 100, b: 100, c: 100, d: 100 };
+  it('changes only the one person when nobody is set', () => {
+    expect(adjust(even4, p, 'a', 300, [])).toEqual({ a: 300, b: 100, c: 100, d: 100 });
+  });
+  it('keeps people already set at the same percentage', () => {
+    const out = adjust(even4, p, 'a', 300, ['b']);
+    const total = Object.values(out).reduce((s, v) => s + v, 0);
+    expect(out.b! / total).toBeCloseTo(0.25, 2);
+    expect(out.c).toBe(100);
+    expect(out.d).toBe(100);
+  });
+  it('just sets the person when everyone else is set', () => {
+    expect(adjust(even4, p, 'a', 300, ['b', 'c', 'd'])).toEqual({ a: 300, b: 100, c: 100, d: 100 });
+  });
+  it('finds the portions for a chosen percentage', () => {
+    const w = portionsFor(even4, p, 'a', 50, []);
+    expect(w / (w + 300)).toBeCloseTo(0.5, 2);
+    const held = portionsFor(even4, p, 'a', 50, ['b']);
+    const kept = adjust(even4, p, 'a', held, ['b']);
+    expect(kept.a! / Object.values(kept).reduce((s, v) => s + v, 0)).toBeCloseTo(0.5, 2);
+  });
+});
