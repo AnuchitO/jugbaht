@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { Check, ChevronRight, Network, Pencil, QrCode, Scale, Undo2 } from '@lucide/vue';
+import { Check, ChevronRight, ListChecks, Network, Pencil, QrCode, Scale, Undo2 } from '@lucide/vue';
 import { formatBaht } from '../domain/money';
 import type { Payment, Trip } from '../domain/types';
 import type { Store } from '../store/trips';
@@ -59,6 +59,12 @@ function record(payment: Payment) {
   emit('record', payment);
 }
 
+/** Back to the first view: close any open card and return to the top. */
+function goHome() {
+  view.value = '';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
 const selected = ref(0);
 watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.value = 0; });
 </script>
@@ -70,8 +76,9 @@ watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.va
   </div>
   <div v-else class="settle">
     <header class="titlebar">
-      <h2>Settle up</h2>
+      <h2><button type="button" class="home" aria-label="Settle up, back to the first view" @click="goHome">Settle up</button></h2>
       <span class="tools">
+        <button type="button" class="icon-btn tool" :class="{ on: !view }" :aria-pressed="!view" aria-label="Who pays whom" title="Who pays whom" @click="goHome"><ListChecks :size="20" aria-hidden="true" /></button>
         <button type="button" class="icon-btn tool" aria-label="How each person stands" title="How each person stands" :aria-pressed="view === 'stands'" :class="{ on: view === 'stands' }" @click="view = view === 'stands' ? '' : 'stands'"><Scale :size="20" aria-hidden="true" /></button>
         <button type="button" class="icon-btn tool" aria-label="See the debts as a picture" title="See the debts as a picture" @click="view = view === 'picture' ? '' : 'picture'" :aria-pressed="view === 'picture'" :class="{ on: view === 'picture' }"><Network :size="20" aria-hidden="true" /></button>
       </span>
@@ -213,6 +220,8 @@ h3 { margin: 0; font-size: 13px; font-weight: 800; }
 .acts .btn, .done .btn { min-height: 44px; font-size: 13px; }
 .titlebar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .titlebar h2 { font-size: 20px; font-weight: 800; }
+.home { all: unset; cursor: pointer; border-radius: 6px; }
+.home:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .tools { display: flex; gap: 6px; }
 .tool { width: 44px; height: 44px; }
 .tool.on { background: var(--ink); color: var(--paper); }
