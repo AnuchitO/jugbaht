@@ -263,7 +263,7 @@ function pickMore(action: () => void) {
 
 const creating = ref(false);
 /** The people sheet: 'new' straight after creating a trip. */
-const people = ref<'new' | 'open'>();
+const people = ref<'open'>();
 /** The person to land on when the list opens from their chip. */
 const focusPerson = ref<string>();
 function nameThem(id: string) { focusPerson.value = id; people.value = 'open'; }
@@ -274,7 +274,6 @@ function created() {
   creating.value = false;
   tab.value = 'expenses';
   showTrip();
-  people.value = 'new';
 }
 
 const sharing = ref<{ title: string; text: string; detail?: string; note?: string; linkFor?: string }>();
@@ -585,7 +584,7 @@ function renameMember(id: string, name: string) {
     <Modal v-if="creating" title="New trip" @close="creating = false">
       <NewTripForm :store="store" @created="created" />
     </Modal>
-    <PeopleSheet v-if="people" :store="store" :net="net" :focus="focusPerson" :fresh="people === 'new'" @close="people = undefined; focusPerson = undefined" @invite="invite" @added="offerInclude" />
+    <PeopleSheet v-if="people" :store="store" :net="net" :focus="focusPerson" @close="people = undefined; focusPerson = undefined" @invite="invite" @added="offerInclude" />
     <ProfileDialog v-if="profile" :store="store" @close="profile = false" @saved="(name) => { profile = false; notify(`You are ${name}`); }" />
     <ShareDialog
       v-if="sharing" :title="sharing.title" :text="sharing.text" :detail="sharing.detail" :note="sharing.note"

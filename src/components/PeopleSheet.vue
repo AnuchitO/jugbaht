@@ -8,7 +8,7 @@ import { isPlaceholder, type Store } from '../store/trips';
 import Modal from './Modal.vue';
 
 /** Who is on the trip. Shown right after creating one, and from the people button. */
-const props = defineProps<{ store: Store; fresh?: boolean; net?: Map<string, number>; focus?: string }>();
+const props = defineProps<{ store: Store; net?: Map<string, number>; focus?: string }>();
 const emit = defineEmits<{ close: []; invite: []; added: [id: string] }>();
 
 const trip = computed(() => props.store.active());
@@ -31,7 +31,7 @@ onMounted(() => nextTick(() => {
 
 /** How each person stands, once there is something to stand on. */
 function standing(id: string): { text: string; tone: 'gets' | 'owes' | 'even' } | undefined {
-  if (props.fresh || !trip.value?.expenses.length) return undefined;
+  if (!trip.value?.expenses.length) return undefined;
   const n = props.net?.get(id) ?? 0;
   if (n > 0) return { text: `gets ${formatBaht(n)}`, tone: 'gets' };
   if (n < 0) return { text: `owes ${formatBaht(-n)}`, tone: 'owes' };
@@ -49,14 +49,6 @@ function rename(id: string, event: Event) {
   const now = trip.value?.members.find((m) => m.id === id)?.name ?? '';
   input.value = isPlaceholder(now) ? '' : now;
 }
-/** Enter moves to the next name. */
-function next(event: KeyboardEvent) {
-  if (event.isComposing) return;
-  const inputs = [...list.value!.querySelectorAll('input')];
-  const at = inputs.indexOf(event.target as HTMLInputElement);
-  if (inputs[at + 1]) inputs[at + 1]!.focus();
-  else (event.target as HTMLInputElement).blur();
-}
 function add() {
   error.value = props.store.addMember(person.value);
   if (error.value) return;
@@ -66,23 +58,10 @@ function add() {
 </script>
 
 <template>
-  <Modal v-if="trip" :title="fresh ? `Who is coming to ${trip.name}?` : `People on ${trip.name}`" @close="emit('close')">
-    <p v-show="!editing" class="muted hint">{{ fresh ? 'Type names now, or skip and do it later.' : 'People pick their own name when they join. You can add a nickname that only you see.' }}</p>
-    <!-- Setting up a new trip: just names to fill in, one after another. -->
-    <ul v-if="fresh" ref="list" class="fill">
-      <li v-for="(m, i) in trip.members" :key="m.id" :data-member="m.id">
-        <i :style="{ background: colorAt(m.slot ?? i) }" />
-        <input
-          class="field" :maxlength="NAME_LIMITS.member" enterkeyhint="next" autocomplete="off" data-1p-ignore data-lpignore="true" :value="isPlaceholder(m.name) ? '' : m.name"
-          :data-first="i === 0 ? '' : undefined" :placeholder="m.id === mine ? 'Your name' : m.name" :aria-label="m.id === mine ? 'Your name on this trip' : `Name of ${m.name}`"
-          @change="rename(m.id, $event)" @keydown.enter.prevent="next"
-        />
-        <small v-if="m.id === mine">you</small>
-        <button v-else type="button" class="icon-btn" :aria-label="`Remove ${m.name}`" @click="error = store.removeMember(m.id)"><X :size="15" /></button>
-      </li>
-    </ul>
+  <Modal v-if="trip" :title="`People on ${trip.name}`" @close="emit('close')">
+    <p v-show="!editing" class="muted hint">People pick their own name when they join. You can add a nickname that only you see.</p>
     <!-- Afterwards: a person reads as a person. Tap one to change only that one. -->
-    <ul v-else ref="list" class="roster">
+    <ul ref="list" class="roster">
       <li v-for="(m, i) in trip.members" :key="m.id" :data-member="m.id" :class="{ open: editing === m.id }">
         <button type="button" class="row" :aria-expanded="editing === m.id" @click="toggle(m.id)">
           <i :style="{ background: colorAt(m.slot ?? i) }" />
@@ -124,11 +103,6 @@ ul { margin: 0; padding: 2px; overflow: auto; list-style: none; }
 /* With the keyboard up every line counts: the names matter, the explanation can wait. */
 :global([data-keyboard]) .hint { display: none; }
 i { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 1.3px solid var(--edge); }
-
-/* New trip: plain fields. */
-.fill li { display: flex; align-items: center; gap: 9px; padding: 3px 0; }
-.fill .field { flex: 1; min-width: 0; }
-.fill small { flex: none; width: 28px; text-align: center; font-weight: 700; }
 
 /* After that: people, not form fields. Only the open person shows a field. */
 .roster li { border-radius: 12px; }
