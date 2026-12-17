@@ -83,7 +83,10 @@ async function toTitle() {
 }
 /** From naming it, straight down to who shares it, with the keyboard out of the way. */
 function toSplit() {
+  // Whichever box has the keyboard open (the name, or the amount when a suggestion was tapped first) lets go of it.
   titleInput.value?.blur();
+  amountInput.value?.blur();
+  (document.activeElement as HTMLElement | null)?.blur?.();
   howBox.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 /** Once a name is chosen the suggestions step aside, until the name is edited. */
