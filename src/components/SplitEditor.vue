@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { Check, Minus, Plus } from '@lucide/vue';
+import { computed, ref } from 'vue';
+import { Check, Lock, LockOpen, Minus, Plus } from '@lucide/vue';
 import { formatBaht, plainNumber } from '../domain/money';
 import { MAX_SHARES } from '../domain/ops';
 import { expenseShares, splitShares } from '../domain/settle';
 import type { SplitMode } from '../domain/types';
 
 /**
- * One row per person: tick to include them, then adjust in place.
- * `values` are whole hundredths: satang, percent or shares, by mode.
+ * One row per person: tick to include them, then adjust in place. Moving someone shares the
+ * change among the people who are not locked; a locked person never moves on their own.
+ * `values` are whole hundredths: satang or shares, by mode.
  */
 const props = defineProps<{
   mode: SplitMode | 'equal';
@@ -19,21 +20,22 @@ const props = defineProps<{
   even?: boolean;
   /** Whose figure is worked out from the rest rather than set by hand. */
   auto?: string[];
-  fixed?: string[];
+  /** Whose figure is held where it is. */
+  locked?: string[];
 }>();
-const emit = defineEmits<{ set: [id: string, value: number, typed: boolean]; toggle: [id: string] }>();
+const emit = defineEmits<{ set: [id: string, value: number, typed: boolean]; toggle: [id: string]; lock: [id: string] }>();
 
-/** The most one person can have. */
-const max = computed(() => (props.mode === 'percent' ? 10_000 : props.mode === 'shares' ? MAX_SHARES : props.total ?? 0));
+const max = computed(() => (props.mode === 'shares' ? MAX_SHARES : props.total ?? 0));
 const disabled = computed(() => props.mode === 'exact' && !props.total);
+const sliding = computed(() => props.mode === 'exact');
 
-/** How far one tap moves: bigger bills take bigger steps. */
+/** Bigger bills take bigger steps, so a finger lands on round numbers. */
 const step = computed(() => {
   if (props.mode === 'shares') return 100;
-  if (props.mode === 'percent') return 500;
   const total = props.total ?? 0;
-  return total <= 20_000 ? 100 : total <= 200_000 ? 1000 : total <= 1_000_000 ? 5000 : 10_000;
+  return total <= 20_000 ? 100 : total <= 200_000 ? 500 : total <= 1_000_000 ? 1000 : 5000;
 });
+const reach = computed(() => Math.ceil(max.value / step.value) * step.value);
 
 const owed = computed(() => {
   const mode = props.mode;
@@ -45,34 +47,39 @@ const owed = computed(() => {
 });
 
 const value = (id: string) => props.values[id] ?? 0;
-/** A person's part of the total, so amounts can be read as percentages too. */
 const percent = (id: string) => {
   const p = props.total ? (value(id) / props.total) * 100 : 0;
   return String(Math.round(p * 10) / 10);
 };
 const change = (id: string, next: number, typed = false) => emit('set', id, Math.min(max.value, Math.max(0, next)), typed);
 const show = (v: number) => (v % 100 === 0 ? String(v / 100) : (v / 100).toFixed(2));
-/** Taps land on round numbers, even when starting from something like 333.34. */
+const isLocked = (id: string) => !!props.locked?.includes(id);
+
+/** Which slider is being held, so the people who will take up the slack can light up. */
+const holding = ref<string>();
+const takingUp = (id: string) => holding.value !== undefined && holding.value !== id && !isLocked(id)
+  && !!props.people.find((p) => p.id === id)?.included;
+
+/** The small line under a name. */
+function sub(id: string): string {
+  if (props.mode === 'shares') return props.total ? formatBaht(owed.value.get(id) ?? 0) : '';
+  if (props.mode === 'exact') return props.total ? `${percent(id)}%${props.auto?.includes(id) ? ' · automatic' : ''}` : '';
+  return '';
+}
+
 const nudge = (id: string, way: 1 | -1) => {
   const at = value(id) / step.value;
   change(id, (way > 0 ? Math.floor(at) + 1 : Math.ceil(at) - 1) * step.value);
 };
-/** The small line under a name: what that figure means for them. */
-function sub(id: string): string {
-  if (props.mode === 'shares') return props.total ? formatBaht(owed.value.get(id) ?? 0) : '';
-  if (props.mode === 'exact') return props.total ? `${percent(id)}%${props.auto?.includes(id) ? ' · automatic' : props.fixed?.includes(id) ? ' · set by you' : ''}` : '';
-  return '';
-}
-
-/** Typing a different amount in an even split is what makes it uneven. */
-function typedEven(id: string, event: Event) {
+/** A typed amount in a figure box. */
+function typedAmount(id: string, event: Event) {
   const input = event.target as HTMLInputElement;
   const number = Number(plainNumber(input.value));
   const was = props.mode === 'exact' ? value(id) : owed.value.get(id) ?? 0;
   if (input.value.trim() && Number.isFinite(number) && Math.round(number * 100) !== was) change(id, Math.round(number * 100), true);
   else input.value = show(was);
 }
-function typedIn(id: string, event: Event) {
+function typedShares(id: string, event: Event) {
   const input = event.target as HTMLInputElement;
   const text = plainNumber(input.value);
   const number = Number(text);
@@ -83,24 +90,30 @@ function typedIn(id: string, event: Event) {
 
 <template>
   <ul :class="{ plain: mode === 'equal' }">
-    <li v-for="p in people" :key="p.id" :class="{ out: !p.included }" :style="{ '--who': p.color }">
+    <li v-for="p in people" :key="p.id" :class="{ out: !p.included, taking: p.included && takingUp(p.id) }" :style="{ '--who': p.color }">
       <label class="who">
         <input type="checkbox" :checked="p.included" @change="emit('toggle', p.id)" />
         <span class="box" aria-hidden="true"><Check v-if="p.included" :size="13" :stroke-width="3.5" /></span>
         <span class="text">
           <span class="name">{{ p.name }}</span>
           <small v-if="!p.included">Not included</small>
-          <small v-else-if="sub(p.id)" :class="{ calc: auto?.includes(p.id) && mode === 'exact' }">{{ sub(p.id) }}</small>
+          <small v-else-if="sub(p.id)">{{ sub(p.id) }}</small>
         </span>
       </label>
 
       <template v-if="p.included">
-        <!-- Pre-calculated, and still theirs to change: typing here is all it takes. -->
+        <button
+          v-if="mode === 'exact' && total" type="button" class="lock" :class="{ on: isLocked(p.id) }" :aria-pressed="isLocked(p.id)"
+          :aria-label="isLocked(p.id) ? `Unlock ${p.name}` : `Lock ${p.name}'s amount`" @click="emit('lock', p.id)"
+        >
+          <Lock v-if="isLocked(p.id)" :size="15" aria-hidden="true" /><LockOpen v-else :size="15" aria-hidden="true" />
+        </button>
+
         <label v-if="mode === 'equal' || mode === 'exact'" class="amt">
           <span aria-hidden="true">฿</span>
           <input
             inputmode="decimal" :value="total ? show(mode === 'exact' ? value(p.id) : owed.get(p.id) ?? 0) : ''" :disabled="!total" placeholder="0"
-            :aria-label="`${p.name}, baht`" @focus="($event.target as HTMLInputElement).select()" @change="typedEven(p.id, $event)"
+            :aria-label="`${p.name}, baht`" @focus="($event.target as HTMLInputElement).select()" @change="typedAmount(p.id, $event)"
           />
         </label>
         <div v-else class="stepper">
@@ -109,15 +122,22 @@ function typedIn(id: string, event: Event) {
           </button>
           <label>
             <input
-              inputmode="decimal" :value="show(value(p.id))" :disabled="disabled"
-              :aria-label="`${p.name}, shares`"
-              @focus="($event.target as HTMLInputElement).select()" @change="typedIn(p.id, $event)"
+              inputmode="decimal" :value="show(value(p.id))" :disabled="disabled" :aria-label="`${p.name}, shares`"
+              @focus="($event.target as HTMLInputElement).select()" @change="typedShares(p.id, $event)"
             />
           </label>
           <button type="button" :disabled="disabled || value(p.id) >= max" :aria-label="`More for ${p.name}`" @click="nudge(p.id, 1)">
             <Plus :size="15" :stroke-width="3" aria-hidden="true" />
           </button>
         </div>
+
+        <input
+          v-if="sliding" class="slide" type="range" min="0" :max="reach" :step="step" :value="value(p.id)"
+          :disabled="disabled" :aria-label="`Drag to set ${p.name}`"
+          :style="{ '--at': `${reach ? Math.min(100, (value(p.id) / reach) * 100) : 0}%` }"
+          @pointerdown="holding = p.id" @pointerup="holding = undefined" @pointercancel="holding = undefined" @blur="holding = undefined"
+          @input="change(p.id, Number(($event.target as HTMLInputElement).value))"
+        />
       </template>
     </li>
   </ul>
@@ -125,11 +145,11 @@ function typedIn(id: string, event: Event) {
 
 <style scoped>
 ul { margin: 0; padding: 0; list-style: none; }
-/* One line per person: who on the left, their figure on the right. */
-li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; padding: 3px 0; }
-.plain li { padding: 3px 0; }
-
-.who { position: relative; display: flex; align-items: center; gap: 11px; min-width: 0; min-height: 44px; cursor: pointer; }
+/* One person: who, a lock, their figure, and under it the slider. */
+li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: 'who lock amt' 'slide slide slide'; align-items: center; column-gap: 8px; padding: 2px 8px 0; margin: 0 -8px; border-radius: 12px; transition: background-color .12s ease; }
+li.taking { background: color-mix(in srgb, var(--who) 16%, transparent); }
+.plain li { grid-template-areas: 'who amt'; grid-template-columns: minmax(0, 1fr) auto; }
+.who { grid-area: who; position: relative; display: flex; align-items: center; gap: 11px; min-width: 0; min-height: 44px; cursor: pointer; }
 .who input { position: absolute; opacity: 0; pointer-events: none; }
 .box { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border: 1.5px solid var(--edge); border-radius: 7px; background: var(--who); color: #fff; }
 .who input:focus-visible + .box { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -137,21 +157,30 @@ li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: cen
 .text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .name { overflow-wrap: anywhere; font-weight: 700; }
 .text small { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
-.text small.calc { font-weight: 500; }
 .out .name { color: var(--muted); font-weight: 500; }
 
-/* The figure is one tidy control: tap it to type, or nudge with the buttons. */
-.amt, .stepper { display: inline-flex; align-items: center; height: 42px; border: 1.3px solid var(--line-strong); border-radius: 12px; background: var(--field); font-variant-numeric: tabular-nums; }
+.lock { grid-area: lock; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1.3px solid transparent; border-radius: 10px; background: none; color: var(--muted); }
+.lock.on { border-color: var(--edge-pop); background: var(--green); color: var(--green-ink); }
+.lock:not(.on):active { background: var(--field); }
+
+.amt, .stepper { grid-area: amt; display: inline-flex; align-items: center; height: 42px; border: 1.3px solid var(--line-strong); border-radius: 12px; background: var(--field); font-variant-numeric: tabular-nums; }
 .amt { gap: 4px; padding: 0 12px; font-weight: 700; }
 .amt:focus-within, .stepper:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
-.amt span, 
+.amt span { color: var(--muted); font-size: 13px; }
 .amt input, .stepper input { min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; font-weight: 800; font-variant-numeric: tabular-nums; }
 .amt input { width: 78px; text-align: right; }
 .stepper { overflow: hidden; }
 .stepper button { display: grid; place-items: center; align-self: stretch; width: 36px; padding: 0; border: 0; background: none; color: var(--ink); }
 .stepper button:disabled { opacity: .35; }
 .stepper button:not(:disabled):active { background: var(--green); }
-.stepper label { display: flex; align-items: center; justify-content: center; gap: 3px; width: 84px; padding: 0 4px; border-inline: 1px solid var(--line); }
+.stepper label { display: flex; align-items: center; justify-content: center; width: 70px; padding: 0 4px; border-inline: 1px solid var(--line); }
 .stepper input { width: 100%; text-align: center; }
-.stepper button:focus-visible { outline-offset: -3px; }
+
+.slide { grid-area: slide; appearance: none; min-width: 0; height: 26px; margin: -2px 0 2px; padding: 0; background: none; cursor: grab; touch-action: pan-y; }
+.slide:disabled { opacity: .45; cursor: default; }
+.slide::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--who) var(--at), var(--line-strong) var(--at)); }
+.slide::-webkit-slider-thumb { appearance: none; width: 24px; height: 24px; margin-top: -8px; border: 2px solid var(--edge); border-radius: 50%; background: var(--coin); box-shadow: 0 2px 0 var(--drop); }
+.slide::-moz-range-track { height: 8px; border-radius: 4px; background: var(--line-strong); }
+.slide::-moz-range-progress { height: 8px; border-radius: 4px; background: var(--who); }
+.slide::-moz-range-thumb { width: 20px; height: 20px; border: 2px solid var(--edge); border-radius: 50%; background: var(--coin); box-shadow: 0 2px 0 var(--drop); }
 </style>

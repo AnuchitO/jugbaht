@@ -54,3 +54,25 @@ describe('fit', () => {
     expect(fit({ a: 500, b: 300, c: 200 }, ids, 2000, ids)).toEqual({ a: 1000, b: 600, c: 400 });
   });
 });
+
+import { slide } from '../src/domain/rebalance';
+describe('slide', () => {
+  const ids = ['a', 'b', 'c', 'd'];
+  const even = { a: 11250, b: 11250, c: 11250, d: 11250 };
+  it('moves only the people who are not locked, and keeps the total', () => {
+    const out = slide(even, ids, 45000, 'a', 20000, ['b'])!;
+    expect(out.b).toBe(11250);
+    expect(out.a).toBe(20000);
+    expect((out.c ?? 0) + (out.d ?? 0)).toBe(45000 - 20000 - 11250);
+    expect(Object.values(out).reduce((s, v) => s + v, 0)).toBe(45000);
+  });
+  it('stops at what the locked people leave room for', () => {
+    const out = slide(even, ids, 45000, 'a', 45000, ['b'])!;
+    expect(out.a).toBe(45000 - 11250);
+    expect(out.c).toBe(0);
+    expect(out.d).toBe(0);
+  });
+  it('does nothing when everyone else is locked', () => {
+    expect(slide(even, ids, 45000, 'a', 20000, ['b', 'c', 'd'])).toBeUndefined();
+  });
+});

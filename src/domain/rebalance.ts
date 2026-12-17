@@ -77,3 +77,21 @@ export function fit(values: Values, ids: string[], total: number, touched: strin
   const weights = ids.map((id) => values[id] ?? 0);
   return Object.fromEntries(weights.some(Boolean) ? weighted(total, ids, weights) : splitShares(total, ids));
 }
+
+/**
+ * A slider moved one person to `next`. People who are locked never change; the rest share what is
+ * left evenly. With nobody free to take the difference there is nowhere for the money to go, so
+ * nothing moves (returns undefined) and the form can say why.
+ */
+export function slide(values: Values, ids: string[], total: number, id: string, next: number, locked: string[]): Values | undefined {
+  const others = ids.filter((other) => other !== id);
+  const fixed = others.filter((other) => locked.includes(other));
+  const free = others.filter((other) => !locked.includes(other));
+  if (!free.length) return undefined;
+  const room = Math.max(0, total - sumOf(values, fixed));
+  const mine = Math.min(room, Math.max(0, next));
+  const out: Values = Object.fromEntries(ids.map((i) => [i, values[i] ?? 0]));
+  out[id] = mine;
+  for (const [other, value] of splitShares(room - mine, free)) out[other] = value;
+  return out;
+}
