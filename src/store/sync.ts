@@ -54,7 +54,7 @@ export async function syncOnce(store: Store, transport: Transport) {
 /** Keeps trying in the background: on start, reconnect, return to the tab, and on a timer. */
 export function createSync(store: Store, transport: Transport | null) {
   const status = ref<SyncStatus>(transport ? 'syncing' : 'local');
-  if (!transport) return { status, soon: () => {} };
+  if (!transport) return { status, soon: () => {}, now: () => {} };
 
   let running = false;
   let again = false;
@@ -92,5 +92,10 @@ export function createSync(store: Store, transport: Transport | null) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) run(); });
   run();
 
-  return { status, soon: () => schedule(800) };
+  return {
+    status,
+    soon: () => schedule(800),
+    /** Try again right now, such as when someone taps refresh. */
+    now: () => { failures = 0; schedule(0); },
+  };
 }

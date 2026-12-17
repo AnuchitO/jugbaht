@@ -11,6 +11,7 @@ import { isPlaceholder, type JoinReport } from './store/trips';
 import { useRegisterSW } from 'virtual:pwa-register/vue';
 import type { App } from './store/boot';
 import AppStatus from './components/AppStatus.vue';
+import SyncNotice from './components/SyncNotice.vue';
 import TripSidebar from './components/TripSidebar.vue';
 import SettleUp from './components/SettleUp.vue';
 import { SAMPLE_ID } from './store/sample';
@@ -530,10 +531,7 @@ function renameMember(id: string, name: string) {
             <button v-if="tab !== 'settle' && (payments.length || trip.repayments.length)" type="button" class="btn btn--pop settle-go" @click="openSettle"><HandCoins :size="16" aria-hidden="true" />Settle up</button>
           </div>
 
-          <p v-if="store.unsent(trip.id)" class="unsent">
-            <span>Your changes are only on this device.</span>
-            <button type="button" class="btn" @click="invite">Send them</button>
-          </p>
+          <SyncNotice :app="app" :shared-unsent="store.unsent(trip.id)" />
 
           <div v-if="tab === 'settle'" class="subhead">
             <button type="button" class="btn" @click="closeSettle"><ChevronLeft :size="16" aria-hidden="true" />Expenses</button>
@@ -685,7 +683,6 @@ h1 { margin-right: 6px; min-width: 0; font-size: 25px; font-weight: 800; line-he
 .toast.undo .btn { min-height: 38px; }
 .toast.undo span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (min-width: 801px) { .toast-slot { flex-direction: column; align-items: flex-end; bottom: auto; top: 68px; right: 14px; left: auto; } .toast.undo { width: min(340px, calc(100vw - 28px)); } }
-.unsent { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 8px 12px; border: 1.3px solid var(--warn); border-radius: 10px; font-weight: 700; }
 .blank { margin: auto; padding: 32px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
 .toast { display: flex; align-items: center; gap: 14px; margin: 0 12px; padding: 9px 9px 9px 16px; min-height: 52px; border: 1.5px solid var(--edge); border-radius: 10px; background: var(--field); box-shadow: var(--pop-shadow), 0 12px 30px -12px #0006; font-weight: 700; pointer-events: auto; }
 .toast span { padding-right: 6px; }
