@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Check, Lock, LockOpen, Minus, Plus } from '@lucide/vue';
 import { formatBaht, plainNumber } from '../domain/money';
 import { MAX_SHARES } from '../domain/ops';
@@ -69,6 +69,20 @@ function sub(id: string): string {
   return '';
 }
 
+/** Common shares to jump straight to. */
+const PERCENTS = [5, 10, 15, 20, 25, 50];
+const picking = ref<string>();
+/** What everyone else has between them, in portions. */
+const others = (id: string) => props.people.filter((p) => p.included && p.id !== id).reduce((sum, p) => sum + (props.values[p.id] ?? 0), 0);
+/** Give them that percentage of the bill: the others keep their portions, so theirs is worked out to fit. */
+function pickPercent(id: string, percent: number) {
+  const rest = others(id);
+  if (rest) change(id, Math.round((percent / (100 - percent)) * rest));
+  picking.value = undefined;
+}
+onMounted(() => document.addEventListener('click', closePicker));
+onBeforeUnmount(() => document.removeEventListener('click', closePicker));
+function closePicker() { picking.value = undefined; }
 /** Their part of the bill, as a percentage. */
 function share(id: string) {
   if (!props.total) return '';
@@ -138,8 +152,14 @@ function typedAmount(id: string, event: Event) {
         </label>
         <span v-else class="owes">
           <strong class="baht">{{ total ? formatBaht(owed.get(p.id) ?? 0) : '' }}</strong>
-          <small class="tag" :class="{ skip: !value(p.id) }">{{ share(p.id) }}</small>
+          <button
+            type="button" class="tag" :class="{ skip: !value(p.id), open: picking === p.id }" :disabled="!total || !others(p.id)"
+            :aria-expanded="picking === p.id" :aria-label="`${p.name}'s share, ${share(p.id)}. Choose a percentage`" @click.stop="picking = picking === p.id ? undefined : p.id"
+          >{{ share(p.id) }}</button>
         </span>
+        <div v-if="picking === p.id" class="picker" role="group" :aria-label="`Set ${p.name}'s share`" @click.stop>
+          <button v-for="n in PERCENTS" :key="n" type="button" :class="{ on: share(p.id) === `${n}%` }" @click="pickPercent(p.id, n)">{{ n }}%</button>
+        </div>
 
         <template v-if="mode === 'shares'">
           <input
@@ -166,7 +186,7 @@ function typedAmount(id: string, event: Event) {
 <style scoped>
 ul { margin: 0; padding: 0; list-style: none; }
 /* One person: who, a lock, their figure, and under it the slider. */
-li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: 'who lock amt' 'slide slide slide';
+li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: 'who lock amt' 'slide slide slide';
 }
 .shares li { grid-template-columns: minmax(0, 1fr) 132px; grid-template-areas: 'who amt' 'slide stepper'; row-gap: 0; align-items: center; column-gap: 8px; padding: 2px 8px 0; margin: 0 -8px; border-radius: 12px; transition: background-color .12s ease; }
 li.taking { background: color-mix(in srgb, var(--who) 16%, transparent); }
@@ -187,7 +207,13 @@ li.taking { background: color-mix(in srgb, var(--who) 16%, transparent); }
 
 .owes { grid-area: amt; justify-self: end; display: flex; align-items: center; gap: 10px; font-size: 17px; font-variant-numeric: tabular-nums; }
 .baht { min-width: 5.6em; text-align: right; }
-.tag { min-width: 4.4em; padding: 2px 8px; text-align: center; border-radius: 999px; background: color-mix(in srgb, var(--who) 24%, transparent); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.tag { border: 1px solid transparent; color: inherit; font-family: inherit; cursor: pointer; min-width: 4.4em; padding: 2px 8px; text-align: center; border-radius: 999px; background: color-mix(in srgb, var(--who) 24%, transparent); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.tag:disabled { cursor: default; }
+.tag:not(:disabled):active, .tag.open { border-color: var(--who); }
+.picker { position: absolute; z-index: 5; left: 8px; right: 8px; top: 48px; display: flex; gap: 6px; padding: 8px; border: 1.3px solid var(--line-strong); border-radius: 14px; background: var(--paper); box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.picker button { flex: 1; min-height: 44px; padding: 0; border: 1.3px solid var(--line-strong); border-radius: 10px; background: var(--field); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.picker button.on { border-color: var(--edge-pop); background: var(--green); }
+.picker button:active { background: var(--green); }
 .tag.skip { background: var(--field); color: var(--muted); }
 .shares .stepper { grid-area: stepper; }
 .shares .owes { grid-area: auto; grid-column: 1 / -1; grid-row: 1; }
