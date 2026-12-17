@@ -254,7 +254,8 @@ const hint = computed(() => {
   if (mode.value === 'exact' && !satang.value) return 'Enter the amount first.';
   if (stuck.value) return 'Everyone else is locked. Unlock someone to move money.';
   if (left.value) return '';
-  if (!uneven.value) return mode.value === 'shares' ? 'Slide or tap + for anyone who had more. 0 means they skipped it.' : 'Drag a slider or type an amount.';
+  if (!uneven.value) return mode.value === 'shares' ? 'Slide or tap + if someone had more.' : 'Drag a slider or type an amount.';
+  if (mode.value === 'shares') return 'Slide all the way left if they skipped it.';
   if (!auto.value.length) return '';
   const rest = formatBaht(auto.value.reduce((sum, id) => sum + (values.value[id] ?? 0), 0));
   return auto.value.length === 1 ? `${nameOf(auto.value[0]!)} gets the remaining ${rest}.` : `The other ${auto.value.length} share the remaining ${rest}.`;
@@ -362,11 +363,11 @@ function submit() {
       <div ref="howBox" class="how" role="group" aria-labelledby="split-title">
         <div class="how-head">
           <span id="split-title">{{ heading }}</span>
-          <button v-if="uneven" type="button" class="reset" @click="evenOut">
+          <button type="button" class="reset" :class="{ gone: !uneven }" :disabled="!uneven" :tabindex="uneven ? 0 : -1" @click="evenOut">
             <RotateCcw :size="12" aria-hidden="true" />Make even
           </button>
         </div>
-        <p v-if="hint" class="muted note" role="status">{{ hint }}</p>
+        <p class="muted note" role="status">{{ hint }}</p>
         <SplitEditor :mode="mode" :people="chosen" :values="values" :total="satang" :even="!uneven" :auto="auto" :locked="touched" @set="setValue" @toggle="toggle" @lock="toggleLock" />
       </div>
       <div class="when" role="group" aria-label="Date">
@@ -412,7 +413,8 @@ fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; bord
 .when input { flex: 1; min-width: 0; padding: 0 12px; }
 .when .is-on { border-color: var(--edge-pop); background: var(--green); }
 .hints button:active { background: var(--green); }
-.how-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
+.how-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
+.reset.gone { visibility: hidden; }
 .reset { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 10px; border: 1.3px solid var(--line-strong); border-radius: 999px; background: var(--field); font-size: 12px; font-weight: 700; }
 .reset:active { background: var(--green); }
 .modes { margin-top: 10px; display: grid; grid-template-columns: repeat(2, 1fr); overflow: hidden; border: 1.3px solid var(--line-strong); border-radius: 8px; }
@@ -420,7 +422,7 @@ fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; bord
 .modes button + button { border-left: 1px solid var(--line-strong); }
 .modes button:focus-visible { outline-offset: -4px; }
 .modes button.is-on { background: var(--green); font-weight: 800; }
-.note { padding: 2px 0 4px; font-size: 12px; }
+.note { min-height: 1.5em; padding: 2px 0 4px; font-size: 12px; }
 .actions { display: flex; flex-direction: column; gap: 6px; position: sticky; bottom: 0; padding: 8px 0; margin-bottom: -8px; background: var(--card); }
 .choice span { min-height: 44px; }
 .buttons { display: flex; gap: 8px; }

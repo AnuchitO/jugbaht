@@ -82,11 +82,11 @@ function hold(id: string, way: 1 | -1, event: PointerEvent) {
   if (event.button > 0) return;
   release();
   nudge(id, way);
-  let delay = 380;
-  const again = () => {
-    repeat = setTimeout(() => { nudge(id, way); delay = Math.max(70, delay * 0.8); again(); }, delay);
-  };
-  again();
+  // A steady pace, so how long you hold tells you how far it goes: about 4 portions a second.
+  repeat = setTimeout(function again() {
+    nudge(id, way);
+    repeat = setTimeout(again, 125);
+  }, 400);
   window.addEventListener('pointerup', release);
   window.addEventListener('pointercancel', release);
 }
@@ -191,6 +191,7 @@ li.taking { background: color-mix(in srgb, var(--who) 16%, transparent); }
 .tag.skip { background: var(--field); color: var(--muted); }
 .shares .stepper { grid-area: stepper; }
 .shares .owes { grid-area: auto; grid-column: 1 / -1; grid-row: 1; }
+.shares li { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .shares .who { grid-row: 1; grid-column: 1; }
 .shares .stepper { width: 132px; }
 .shares .stepper button { flex: 1; width: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
