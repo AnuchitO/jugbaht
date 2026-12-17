@@ -11,7 +11,7 @@ import { isPlaceholder, type JoinReport } from './store/trips';
 import { useRegisterSW } from 'virtual:pwa-register/vue';
 import type { App } from './store/boot';
 import AppStatus from './components/AppStatus.vue';
-import SyncNotice from './components/SyncNotice.vue';
+import SyncDot from './components/SyncDot.vue';
 import TripSidebar from './components/TripSidebar.vue';
 import SettleUp from './components/SettleUp.vue';
 import { SAMPLE_ID } from './store/sample';
@@ -501,6 +501,7 @@ function renameMember(id: string, name: string) {
             </form>
             <template v-else>
               <h1>{{ trip.name }}</h1>
+              <SyncDot v-if="trip.id !== SAMPLE_ID" :app="app" />
               <div class="more">
                 <button type="button" class="icon-btn" aria-label="Trip options" aria-haspopup="true" :aria-expanded="more" @click="more = !more"><Ellipsis :size="22" /></button>
                 <template v-if="more">
@@ -531,7 +532,6 @@ function renameMember(id: string, name: string) {
             <button v-if="tab !== 'settle' && (payments.length || trip.repayments.length)" type="button" class="btn btn--pop settle-go" @click="openSettle"><HandCoins :size="16" aria-hidden="true" />Settle up</button>
           </div>
 
-          <SyncNotice :app="app" :shared-unsent="store.unsent(trip.id)" />
 
           <div v-if="tab === 'settle'" class="subhead">
             <button type="button" class="btn" @click="closeSettle"><ChevronLeft :size="16" aria-hidden="true" />Expenses</button>
@@ -650,8 +650,8 @@ mark { margin-left: -9px; padding: 0 2px; color: inherit; background: linear-gra
 
 .sheet { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; padding: 12px; background: var(--sheet); }
 .title { display: flex; align-items: center; gap: 4px; min-width: 0; padding-left: 4px; }
-.title h1 { flex: 1; }
-.more { position: relative; flex: none; }
+.title h1 { flex: 0 1 auto; }
+.more { position: relative; flex: none; margin-left: auto; }
 .more > .icon-btn { display: grid; place-items: center; width: 44px; height: 44px; }
 .more-shade { position: fixed; inset: 0; z-index: 34; }
 .more-list { position: absolute; top: calc(100% + 4px); right: 0; z-index: 35; display: flex; flex-direction: column; width: min(270px, calc(100vw - 48px)); padding: 6px; border: 1.5px solid var(--edge); background: var(--field); box-shadow: var(--pop-shadow), 0 12px 30px -12px #0006; }
