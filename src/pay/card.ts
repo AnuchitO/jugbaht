@@ -107,7 +107,9 @@ export async function payCard(input: CardInput): Promise<Blob> {
 
 /** Opens the phone's share sheet with the picture; where that is missing, saves the picture instead. */
 export async function sendCard(blob: Blob, name: string, text: string): Promise<'shared' | 'saved' | 'cancelled'> {
-  const file = new File([blob], `${name}.png`, { type: 'image/png' });
+  // The name comes from what people typed, so keep only letters, digits and dashes in the file name.
+  const safe = name.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'pay';
+  const file = new File([blob], `${safe}.png`, { type: 'image/png' });
   if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({ files: [file], text });

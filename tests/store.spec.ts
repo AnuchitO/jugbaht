@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { reactive } from 'vue';
+import { replay, toTrips, type Change, type Op } from '../src/domain/ops';
 import { balances } from '../src/domain/settle';
 import { idbRepo, memoryRepo } from '../src/store/repo';
 import { createStore } from '../src/store/trips';
@@ -249,5 +250,36 @@ describe('how you get paid', () => {
     expect(store.state.pay).toEqual({ phone: '0812345678', image: '' });
     expect(store.setPay('', 'data:image/jpeg;base64,AA')).toBe('');
     expect(store.state.pay.phone).toBe('');
+  });
+});
+
+describe('ops from outside are checked field by field', () => {
+  const at = '2026-12-17T10:00:00.000Z';
+  const base = (change: Change, clock: number): Op => ({ ...change, id: `o${clock}`, tripId: 't', deviceId: 'd', clock, at });
+  const start: Op[] = [
+    base({ type: 'trip.create', name: 'Trip' }, 1),
+    base({ type: 'member.add', member: { id: 'a', name: 'Ann' } }, 2),
+    base({ type: 'member.add', member: { id: 'b', name: 'Bo' } }, 3),
+  ];
+  const expense = (extra: Record<string, unknown>) =>
+    base({ type: 'expense.put', expense: { id: 'e', title: 'Tea', amount: 1000, paidBy: 'a', splitBetween: ['a', 'b'], createdAt: at, ...extra } as never }, 4);
+  const expenses = (op: Op) => toTrips(replay([...start, op]))[0]!.expenses;
+
+  it('keeps a well-formed expense', () => expect(expenses(expense({ on: '2026-12-17' }))).toHaveLength(1));
+  it('drops one whose createdAt is not text', () => expect(expenses(expense({ createdAt: 5 }))).toHaveLength(0));
+  it('drops one whose createdAt is not a date', () => expect(expenses(expense({ createdAt: 'x'.repeat(30) }))).toHaveLength(0));
+  it('drops one with a bad day', () => expect(expenses(expense({ on: 'tomorrow' }))).toHaveLength(0));
+  it('drops one with a day that does not exist', () => expect(expenses(expense({ on: '2026-02-31' }))).toHaveLength(0));
+  it('keeps only the known fields', () => {
+    const [kept] = expenses(expense({ evil: 'x'.repeat(1000), __proto__: { admin: true } }));
+    expect(Object.keys(kept!).sort()).toEqual(['amount', 'createdAt', 'id', 'paidBy', 'splitBetween', 'title']);
+  });
+  it('drops a payment whose createdAt is not text', () => {
+    const pay = base({ type: 'repayment.add', repayment: { id: 'r', from: 'a', to: 'b', amount: 500, createdAt: { x: 1 } } as never }, 4);
+    expect(toTrips(replay([...start, pay]))[0]!.repayments).toHaveLength(0);
+  });
+  it('keeps only the known fields of a payment', () => {
+    const pay = base({ type: 'repayment.add', repayment: { id: 'r', from: 'a', to: 'b', amount: 500, createdAt: at, note: 'x'.repeat(500) } as never }, 4);
+    expect(Object.keys(toTrips(replay([...start, pay]))[0]!.repayments[0]!).sort()).toEqual(['amount', 'createdAt', 'from', 'id', 'to']);
   });
 });

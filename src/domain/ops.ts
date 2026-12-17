@@ -57,6 +57,15 @@ export type Drafts = Map<string, Draft>;
 
 const text = (value: unknown, max: number) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const id = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 128;
+/** A moment, as text the app can sort and show. */
+const stamp = (value: unknown) => typeof value === 'string' && value.length <= 40 && !Number.isNaN(Date.parse(value));
+/** A calendar day like 2026-12-17 that really exists. */
+const day = (value: unknown) => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number) as [number, number, number];
+  const check = new Date(Date.UTC(y, m - 1, d));
+  return check.getUTCFullYear() === y && check.getUTCMonth() === m - 1 && check.getUTCDate() === d;
+};
 const money = (value: unknown) => Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= MAX_SATANG;
 
 function splitProblem(split: Split, people: string[], amount: number): string {
@@ -97,6 +106,7 @@ export function problem(drafts: Drafts, tripId: string, change: Change): string 
       const e = change.expense;
       if (!e || !id(e.id) || !text(e.title, NAME_LIMITS.title)) return 'Say what the money was for.';
       if (!money(e.amount)) return 'Enter an amount above 0.';
+      if (!stamp(e.createdAt) || (e.on !== undefined && !day(e.on))) return 'That date is not valid.';
       if (!Array.isArray(e.splitBetween) || !e.splitBetween.length) return 'Pick at least one person to split between.';
       if (new Set(e.splitBetween).size !== e.splitBetween.length) return 'A person is listed twice in the split.';
       if (![e.paidBy, ...e.splitBetween].every((m) => trip.members.has(m))) return 'Someone in this expense is not on the trip.';
@@ -104,7 +114,7 @@ export function problem(drafts: Drafts, tripId: string, change: Change): string 
     }
     case 'repayment.add': {
       const r = change.repayment;
-      if (!r || !id(r.id) || !money(r.amount) || r.from === r.to) return 'That payment is not valid.';
+      if (!r || !id(r.id) || !money(r.amount) || r.from === r.to || !stamp(r.createdAt)) return 'That payment is not valid.';
       return trip.members.has(r.from) && trip.members.has(r.to) ? '' : 'Someone in this payment is not on the trip.';
     }
     default:
@@ -146,15 +156,24 @@ function apply(drafts: Drafts, op: Op) {
       // Editing something another device deleted does not bring it back.
       const old = trip.expenses.get(op.expense.id);
       if (!old?.deleted) {
-        trip.expenses.set(op.expense.id, {
-          ...op.expense, createdAt: old?.createdAt ?? op.expense.createdAt, deleted: false,
+        // Copy only the fields we know, so nothing else can ride in with an op.
+        const { id, title, amount, paidBy, splitBetween, split, on, createdAt } = op.expense;
+        trip.expenses.set(id, {
+          id, title, amount, paidBy, splitBetween: [...splitBetween],
+          ...(split ? { split: { mode: split.mode, values: { ...split.values } } } : {}),
+          ...(on !== undefined ? { on } : {}),
+          createdAt: old?.createdAt ?? createdAt, deleted: false,
         });
       }
       break;
     }
     case 'expense.delete': mark(trip.expenses, op.expenseId, true); break;
     case 'expense.restore': mark(trip.expenses, op.expenseId, false); break;
-    case 'repayment.add': trip.repayments.set(op.repayment.id, { ...op.repayment, deleted: false }); break;
+    case 'repayment.add': {
+      const { id, from, to, amount, createdAt } = op.repayment;
+      trip.repayments.set(id, { id, from, to, amount, createdAt, deleted: false });
+      break;
+    }
     case 'repayment.remove': mark(trip.repayments, op.repaymentId, true); break;
   }
 }
