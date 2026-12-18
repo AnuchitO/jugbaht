@@ -48,7 +48,7 @@ const standingAmount = computed(() => {
 /** Debts that are not yours stay folded until asked for. */
 const unfolded = ref(false);
 /** The two ways to look at the same debts, one tap away from the title. */
-const view = ref<'' | 'stands' | 'picture'>('');
+const view = ref<'' | 'stands' | 'picture'>('picture');
 watch(open, (who) => { if (who) view.value = 'stands'; });
 
 /** The part-payment or free-form form, when open. */
@@ -59,8 +59,13 @@ function record(payment: Payment) {
   emit('record', payment);
 }
 
-/** Back to the first view: close any open card and return to the top. */
+/** Back to the first view (the picture): return to the top. */
 function goHome() {
+  view.value = 'picture';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+/** Just the list of who pays whom, no picture. */
+function listOnly() {
   view.value = '';
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -78,7 +83,7 @@ watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.va
     <header class="titlebar">
       <h2><button type="button" class="home" aria-label="Settle up, back to the first view" @click="goHome">Settle up</button></h2>
       <span class="tools">
-        <button type="button" class="icon-btn tool" :class="{ on: !view }" :aria-pressed="!view" aria-label="Who pays whom" title="Who pays whom" @click="goHome"><ListChecks :size="20" aria-hidden="true" /></button>
+        <button type="button" class="icon-btn tool" :class="{ on: !view }" :aria-pressed="!view" aria-label="Who pays whom" title="Who pays whom" @click="listOnly"><ListChecks :size="20" aria-hidden="true" /></button>
         <button type="button" class="icon-btn tool" aria-label="How each person stands" title="How each person stands" :aria-pressed="view === 'stands'" :class="{ on: view === 'stands' }" @click="view = view === 'stands' ? '' : 'stands'"><Scale :size="20" aria-hidden="true" /></button>
         <button type="button" class="icon-btn tool" aria-label="See the debts as a picture" title="See the debts as a picture" @click="view = view === 'picture' ? '' : 'picture'" :aria-pressed="view === 'picture'" :class="{ on: view === 'picture' }"><Network :size="20" aria-hidden="true" /></button>
       </span>
