@@ -48,7 +48,7 @@ const standingAmount = computed(() => {
 /** Debts that are not yours stay folded until asked for. */
 const unfolded = ref(false);
 /** The two ways to look at the same debts, one tap away from the title. */
-/** Past five people the picture needs more room than a phone has: open on the list, and put your own payments first. */
+/** Past five people the picture needs more room than a phone has, so it stays closed until asked for. */
 const big = computed(() => props.trip.members.length > 5);
 const first = (): '' | 'picture' => (big.value ? '' : 'picture');
 const view = ref<'' | 'stands' | 'picture'>(first());
@@ -82,7 +82,7 @@ watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.va
     <p>Add the people on this trip to see who pays whom.</p>
     <button type="button" class="btn btn--pop" @click="emit('people')">Add people</button>
   </div>
-  <div v-else class="settle" :class="{ big }">
+  <div v-else class="settle">
     <header class="titlebar">
       <h2><button type="button" class="home" aria-label="Settle up, back to the first view" @click="goHome">Settle up</button></h2>
       <span class="tools">
@@ -109,7 +109,7 @@ watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.va
       </div>
     </section>
 
-    <header v-if="standing && toPay.length + toReceive.length > 1" class="status mine" :class="standingTone">
+    <header v-if="standing && (toPay.length + toReceive.length > 1 || (me && !toPay.length && !toReceive.length))" class="status mine" :class="standingTone">
       <span>{{ standing }}</span>
       <strong v-if="standingAmount">{{ standingAmount }}</strong>
     </header>
@@ -156,7 +156,7 @@ watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.va
       </ul>
     </section>
 
-    <section v-if="!me && payments.length" aria-labelledby="s-all">
+    <section v-if="!me && payments.length" class="mine" aria-labelledby="s-all">
       <h3 id="s-all">To pay</h3>
       <ul>
         <li v-for="p in payments" :key="p.from + p.to" class="pay-row">
@@ -205,8 +205,9 @@ watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.va
 
 <style scoped>
 .blank { margin: auto; padding: 32px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
-.big .titlebar { order: -3; }
-.big .mine { order: -2; }
+/* What you have to do comes first, the overview (picture, balances) after it. */
+.titlebar { order: -3; }
+.mine { order: -2; }
 .settle { display: flex; flex-direction: column; gap: 14px; padding: 14px; }
 h3 { margin: 0; font-size: 13px; font-weight: 800; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
