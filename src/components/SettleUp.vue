@@ -103,7 +103,7 @@ watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.va
       <h3 id="p-picture">The debts, as a picture</h3>
       <div class="picture">
         <SettleStage
-          :members="trip.members" :net="net" :payments="payments" :selected="selected"
+          :members="trip.members" :net="net" :payments="payments" :selected="selected" :me="me"
           @select="selected = $event" @rename="(id, name) => emit('rename', id, name)" @why="open = $event"
         />
       </div>

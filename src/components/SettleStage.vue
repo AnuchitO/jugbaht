@@ -12,6 +12,8 @@ const props = defineProps<{
   net: Map<string, number>;
   payments: Payment[];
   selected: number;
+  /** Who is looking: shown as "You", set apart from everyone else. */
+  me?: string;
 }>();
 const emit = defineEmits<{ select: [index: number]; rename: [id: string, name: string]; why: [id: string] }>();
 const renaming = ref('');
@@ -71,6 +73,8 @@ const layout = computed(() => {
   return { people: [...column(owe, inset), ...column(get, width.value - inset), ...front], total, large };
 });
 
+const call = (p: { id: string; name: string }) => (p.id === props.me ? 'you' : p.name);
+
 const paths = computed(() => props.payments.map((payment, index) => {
   const from = layout.value.people.find((p) => p.id === payment.from)!;
   const to = layout.value.people.find((p) => p.id === payment.to)!;
@@ -87,7 +91,7 @@ const paths = computed(() => props.payments.map((payment, index) => {
     payment,
     d: `M${a.x} ${a.y}Q${c.x} ${c.y} ${b.x} ${b.y}`,
     label: { x: at(a.x, c.x, b.x), y: at(a.y, c.y, b.y) },
-    name: `${from.name} pays ${to.name} ${formatBaht(payment.amount)}`,
+    name: `${call(from)} pays ${call(to)} ${formatBaht(payment.amount)}`,
   };
 }));
 
@@ -129,10 +133,11 @@ const ordered = computed(() => [...paths.value].sort((a, b) => Number(a.index ==
         <span class="pill tag" :class="p.net > 0 ? 'pill--green' : p.net < 0 ? 'pill--orange' : ''">
           {{ standing(p.net) }}
         </span>
-        <button type="button" class="figure-btn" :aria-label="`Why ${p.name} ${standing(p.net)}`" :title="`See why`" @click="emit('why', p.id)">
+        <button type="button" class="figure-btn" :class="{ me: p.id === me }" :aria-label="`Why ${call(p)} ${standing(p.net)}`" :title="`See why`" @click="emit('why', p.id)">
           <PersonFigure :color="colorAt(p.index)" :variant="p.index" />
         </button>
-        <figcaption class="pill">
+        <figcaption v-if="p.id === me" class="pill you">You</figcaption>
+        <figcaption v-else class="pill">
           <NameTag :name="p.name" :editing="renaming === p.id" @edit="renaming = p.id" @cancel="renaming = ''" @save="(name) => rename(p.id, name)" />
         </figcaption>
       </figure>
@@ -162,6 +167,8 @@ const ordered = computed(() => [...paths.value].sort((a, b) => Number(a.index ==
 .is-large .person :deep(.figure) { width: 70px; height: 100px; }
 .figure-btn { padding: 0; border: 0; border-radius: 10px; background: none; pointer-events: auto; }
 .tag { font-size: 10.5px; }
+.figure-btn.me { background: color-mix(in srgb, var(--ink) 12%, transparent); box-shadow: 0 0 0 2px var(--ink); }
+.you { background: var(--ink); color: var(--paper); font-weight: 800; }
 .amount { position: absolute; transform: translate(-50%, -50%); z-index: 1; }
 .amount.is-on { background: var(--ink); color: var(--paper); }
 </style>
