@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import {
-  ChevronLeft, ChevronRight, Ellipsis, HandCoins, Link, Menu, Moon, Pencil, Plus, Send, Sun, Trash2, UserRound, UserRoundCog, X,
+  ChevronLeft, ChevronRight, Ellipsis, HandCoins, Link, Menu, Moon, Pencil, Plus, Send, Sun, Trash2, UserRound, UserRoundCog, X, LogOut,
 } from '@lucide/vue';
 import { balances, settle } from './domain/settle';
 import { colorAt } from './colors';
@@ -27,7 +27,8 @@ import HistorySheet from './components/HistorySheet.vue';
 import IncludeDialog from './components/IncludeDialog.vue';
 import Modal from './components/Modal.vue';
 import { summaryText } from './domain/breakdown';
-import { inviteLink, isInvite, readInvite, type Invite } from './store/invite';
+import { ApiError } from './store/api';
+import { fromOps, inviteLink, inviteToken, isInvite, isTokenLink, readInvite, tokenLink, type Invite } from './store/invite';
 
 const props = defineProps<{ app: App }>();
 const { store } = props.app;
@@ -247,6 +248,18 @@ function removeTrip() {
   if (phone.value) goHome();
 }
 
+/** Take the trip off this phone. Everyone else keeps it, and an invite link brings it back. */
+function leave() {
+  const { id, name } = trip.value!;
+  const result = store.leaveTrip(id);
+  if (typeof result === 'string') return notify(result);
+  // The server is told once the undo window has passed, so Undo still works.
+  let undone = false;
+  notify(`You left ${name}`, () => { undone = true; result(); }, undefined, id);
+  window.setTimeout(() => { if (!undone) props.app.api?.leave(id).catch(() => { /* still hidden here; the server keeps the trip for you */ }); }, 20_500);
+  if (phone.value) goHome();
+}
+
 const who = (id: string) => (id === me.value ? 'you' : nameOf(id));
 function record(p: Payment) {
   const added = store.markPaid(p);
@@ -313,7 +326,7 @@ function created() {
   showTrip();
 }
 
-const sharing = ref<{ title: string; text: string; detail?: string; note?: string; linkFor?: string }>();
+const sharing = ref<{ title: string; text: string; detail?: string; note?: string; linkFor?: string; revokable?: boolean }>();
 function shareSummary(memberId?: string) {
   sharing.value = {
     title: memberId ? `Share ${nameOf(memberId)}'s breakdown` : 'Share the summary',
@@ -321,8 +334,39 @@ function shareSummary(memberId?: string) {
     detail: memberId ? undefined : summaryText(trip.value!, undefined, true),
   };
 }
+/** With a server: a short link that the owner can turn off, and that gives access to the trip itself. */
+async function serverInvite() {
+  const { id, name } = trip.value!;
+  if (store.invitable(id) === null) return notify('The sample trip cannot be shared. Create your own trip first.');
+  try {
+    // The server has to know the trip before it can invite anyone to it.
+    await props.app.sync.flush();
+    const { token } = await props.app.api!.invite(id);
+    sharing.value = {
+      title: `Send ${name} to friends`,
+      text: tokenLink(token, `${location.origin}${location.pathname}`),
+      linkFor: id,
+      revokable: true,
+      note: 'Friends open this in their browser, tap their name, and they are in. Nothing to install. Anyone with this link can join, so only send it to people on the trip. You can turn it off any time.',
+    };
+  } catch (e) {
+    notify(e instanceof ApiError && e.status === 403 ? 'Only the trip’s owner can make invite links.' : 'Could not make a link. Check your connection and try again.');
+  }
+}
+async function turnOffLink() {
+  const id = sharing.value?.linkFor;
+  if (!id) return;
+  try {
+    await props.app.api!.revoke(id);
+    sharing.value = undefined;
+    notify('That link is off. Make a new one to invite more people.');
+  } catch {
+    notify('Could not turn the link off. Check your connection and try again.');
+  }
+}
 async function invite() {
   people.value = undefined;
+  if (props.app.api) return serverInvite();
   const { id, name } = trip.value!;
   const changes = store.unsent(id);
   const ops = store.invitable(id);
@@ -345,6 +389,7 @@ function linkSent() {
 }
 
 const broken = ref(false);
+const brokenWhy = ref('');
 function changes(r: JoinReport) {
   const n = (count: number, one: string, many = `${one}s`) => (count ? `${count} ${count === 1 ? one : many}` : '');
   const parts = [
@@ -374,11 +419,32 @@ const choosing = ref(false);
 const invitation = ref<Invite>();
 const whoError = ref('');
 
+/** A link from the server: trade the token for the trip. Null, with the reason shown, when it fails. */
+async function readTokenLink(token: string): Promise<Invite | null> {
+  const api = props.app.api;
+  brokenWhy.value = 'It is damaged or cut short. Ask for it again; some chat apps cut long links.';
+  if (!api) {
+    brokenWhy.value = 'This copy of the app is not connected to a server, so it cannot open this link.';
+    return null;
+  }
+  try {
+    const joined = await api.join(token);
+    return fromOps(joined.ops, true);
+  } catch (e) {
+    brokenWhy.value = e instanceof ApiError && e.status === 404
+      ? 'It was turned off or has run out. Ask the trip’s owner for a new one.'
+      : 'We could not reach the server. Check your connection and open the link again.';
+    return null;
+  }
+}
+
 async function openLink() {
-  if (!isInvite(location.hash)) return;
-  const found = await readInvite(location.hash);
+  if (!isInvite(location.hash) && !isTokenLink(location.hash)) return;
+  const hash = location.hash;
   // Drop the link from the address bar so a reload does not ask again.
   history.replaceState(history.state, '', location.pathname + location.search);
+  brokenWhy.value = 'It is damaged or cut short. Ask for it again; some chat apps cut long links.';
+  const found = isTokenLink(hash) ? await readTokenLink(inviteToken(hash)) : await readInvite(hash);
   if (!found) {
     broken.value = true;
     return;
@@ -424,10 +490,12 @@ async function pickMe(memberId: string) {
     if (!(await accept(invitation.value))) return;
     showTrip();
   }
+  // The place is tied to this device; if someone else already took it, say so and stay here.
+  const why = store.setMe(store.state.activeId, memberId);
+  if (why) { whoError.value = why; return; }
   // Taking an unnamed place puts your name on it.
   const picked = trip.value?.members.find((m) => m.id === memberId);
   if (picked && isPlaceholder(picked.name) && store.state.myName) store.renameMember(memberId, store.state.myName);
-  store.setMe(store.state.activeId, memberId);
   closeWho();
   notify(`You are ${nameOf(memberId)}`);
   // Nobody has a name for you yet, so ask once rather than leave you as "Person 3".
@@ -511,7 +579,8 @@ function renameMember(id: string, name: string) {
                     <button type="button" @click="pickMore(invite)"><Link :size="16" aria-hidden="true" /><span>Invite friends<small>A link so they can add expenses too</small></span></button>
                     <button type="button" @click="pickMore(startRename)"><Pencil :size="16" aria-hidden="true" /><span>Rename trip</span></button>
                     <button v-if="me" type="button" @click="pickMore(() => { choosing = true; })"><UserRoundCog :size="16" aria-hidden="true" /><span>I’m someone else</span></button>
-                    <button type="button" class="bad" @click="pickMore(() => { deleting = true; })"><Trash2 :size="16" aria-hidden="true" /><span>Delete trip</span></button>
+                    <button v-if="store.role().canLeave" type="button" @click="pickMore(leave)"><LogOut :size="16" aria-hidden="true" /><span>Leave trip<small>Removes it from this phone only</small></span></button>
+                    <button v-if="store.role().canDelete" type="button" class="bad" @click="pickMore(() => { deleting = true; })"><Trash2 :size="16" aria-hidden="true" /><span>Delete trip<small v-if="trip.owner">For everyone, as the owner</small></span></button>
                   </div>
                 </template>
               </div>
@@ -585,7 +654,7 @@ function renameMember(id: string, name: string) {
     <ProfileDialog v-if="profile" :store="store" @close="profile = false" @saved="(name) => { profile = false; notify(`You are ${name}`); }" />
     <ShareDialog
       v-if="sharing" :title="sharing.title" :text="sharing.text" :detail="sharing.detail" :note="sharing.note"
-      @close="sharing = undefined" @done="shared" @sent="linkSent"
+      :revokable="sharing.revokable" @revoke="turnOffLink" @close="sharing = undefined" @done="shared" @sent="linkSent"
     />
     <IncludeDialog v-if="including && trip" :name="nameOf(including)" :expenses="trip.expenses" @add="include" @close="including = ''" />
     <HistorySheet
@@ -598,15 +667,15 @@ function renameMember(id: string, name: string) {
       <button type="button" class="btn btn--pop" @click="removeTrip">Delete trip</button>
     </Modal>
     <Modal v-if="broken" title="That link does not work" @close="broken = false">
-      <p>It is damaged or cut short. Ask for it again; some chat apps cut long links.</p>
+      <p>{{ brokenWhy }}</p>
       <button type="button" class="btn btn--pop" @click="broken = false">OK</button>
     </Modal>
     <WhoDialog
-      v-if="invitation" :title="`Join ${invitation.trip.name}`" :members="invitation.trip.members" :my-name="store.state.myName" :spare="spareIn(invitation.trip.members)?.name" :error="whoError"
+      v-if="invitation" :title="`Join ${invitation.trip.name}`" :members="invitation.trip.members" :my-name="store.state.myName" :device="store.deviceId" :spare="spareIn(invitation.trip.members)?.name" :error="whoError"
       @pick="pickMe" @add="addMe" @close="closeWho"
     />
     <WhoDialog
-      v-else-if="choosing && trip" :title="`Who are you on ${trip.name}?`" :members="shown!.members" :me="me" :my-name="store.state.myName" :spare="spareIn(trip.members)?.name" :error="whoError"
+      v-else-if="choosing && trip" :title="`Who are you on ${trip.name}?`" :members="shown!.members" :me="me" :my-name="store.state.myName" :device="store.deviceId" :spare="spareIn(trip.members)?.name" :error="whoError"
       @pick="pickMe" @add="addMe" @close="closeWho"
     />
 

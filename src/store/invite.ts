@@ -34,6 +34,15 @@ export async function inviteLink(ops: Op[], base: string): Promise<string> {
 
 export const isInvite = (hash: string) => hash.startsWith(PREFIX);
 
+const TOKEN = '#t=';
+/** A link made by the server: a short token, with the trip kept on the server. */
+export const tokenLink = (token: string, base: string) => `${base}${TOKEN}${token}`;
+export const inviteToken = (hash: string) => {
+  const token = hash.startsWith(TOKEN) ? hash.slice(TOKEN.length) : '';
+  return /^[A-Za-z0-9_-]{1,128}$/.test(token) ? token : '';
+};
+export const isTokenLink = (hash: string) => hash.startsWith(TOKEN);
+
 const short = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 128;
 function isOp(value: unknown): value is Op {
   const op = value as Op;
@@ -41,18 +50,23 @@ function isOp(value: unknown): value is Op {
     && (op.by === undefined || short(op.by)) && Number.isSafeInteger(op.clock) && op.clock >= 0 && op.clock < 1e12;
 }
 
-/** Null when the link is damaged or is not an invite. Anyone can write a link, so trust nothing. */
+/** The trip inside a list of ops that came from outside, or null. Anyone can write one, so trust nothing. */
+/** `numbered` keeps the server's order numbers, for ops that came from the server itself. */
+export function fromOps(data: unknown, numbered = false): Invite | null {
+  if (!Array.isArray(data) || !data.length || !data.every(isOp)) return null;
+  // One link, one trip: it must not be able to touch any other.
+  if (data.some((op) => op.tripId !== data[0]!.tripId)) return null;
+  const ops = data.map(({ seq, rejected: _, ...op }) => (numbered && Number.isSafeInteger(seq) ? { ...op, seq } : op) as Op);
+  const trip = toTrips(replay(ops))[0];
+  return trip ? { trip, ops } : null;
+}
+
+/** Null when the link is damaged or is not an invite. */
 export async function readInvite(hash: string): Promise<Invite | null> {
   if (!isInvite(hash) || hash.length > MAX_LINK) return null;
   try {
     const bytes = await pipe(toBytes(hash.slice(PREFIX.length)), new DecompressionStream('deflate-raw'), MAX_JSON);
-    const data: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    if (!Array.isArray(data) || !data.length || !data.every(isOp)) return null;
-    // One link, one trip: it must not be able to touch any other.
-    if (data.some((op) => op.tripId !== data[0]!.tripId)) return null;
-    const ops = data.map(({ seq: _, rejected: __, ...op }) => op as Op);
-    const trip = toTrips(replay(ops))[0];
-    return trip ? { trip, ops } : null;
+    return fromOps(JSON.parse(new TextDecoder().decode(bytes)));
   } catch {
     return null;
   }

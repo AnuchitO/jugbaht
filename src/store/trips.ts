@@ -67,6 +67,8 @@ export async function createStore(repo: Repo, options: Options = {}) {
     sent: {} as Record<string, number>,
     /** The step of each expense this device's owner has looked at, per trip. Never synced. */
     seen: {} as Record<string, Record<string, string>>,
+    /** Trips this device has left. They stay on the trip for everyone else; here they are hidden. Never synced. */
+    left: [] as string[],
   });
   state.me = (await repo.getMeta<Record<string, string>>('me')) ?? {};
   state.myName = (await repo.getMeta<string>('myName')) ?? '';
@@ -74,6 +76,7 @@ export async function createStore(repo: Repo, options: Options = {}) {
   state.sent = (await repo.getMeta<Record<string, number>>('sent')) ?? {};
   state.nicknames = (await repo.getMeta<Record<string, string>>('nicknames')) ?? {};
   state.seen = (await repo.getMeta<Record<string, Record<string, string>>>('seen')) ?? {};
+  state.left = (await repo.getMeta<string[]>('left')) ?? [];
 
   const isSample = (tripId: string) => drafts.get(tripId)?.sample ?? false;
   const pending = () => [...log.values()]
@@ -82,10 +85,11 @@ export async function createStore(repo: Repo, options: Options = {}) {
 
   function refresh() {
     drafts = replay(log.values());
-    state.trips = toTrips(drafts);
+    state.trips = toTrips(drafts).filter((t) => !state.left.includes(t.id));
     if (!state.trips.some((t) => t.id === state.activeId)) state.activeId = state.trips[0]?.id ?? '';
     state.waiting = pending().length;
-    state.refused = [...log.values()].flatMap((op) => (op.rejected ? [op.rejected] : []));
+    // What was refused on a trip you have left is no longer your business.
+    state.refused = [...log.values()].flatMap((op) => (op.rejected && !state.left.includes(op.tripId) ? [op.rejected] : []));
   }
 
   // Writes run one after another so they reach disk in the order they happened.
@@ -109,9 +113,9 @@ export async function createStore(repo: Repo, options: Options = {}) {
 
   /** Validate, apply at once, then persist. Returns why it was refused, or ''. */
   function commit(tripId: string, change: Change): string {
-    const why = problem(drafts, tripId, change);
-    if (why) return why;
     const op = makeOp(tripId, change);
+    const why = problem(drafts, tripId, op);
+    if (why) return why;
     log.set(op.id, op);
     refresh();
     save(() => repo.put([op])).then(() => options.onSaved?.());
@@ -140,6 +144,8 @@ export async function createStore(repo: Repo, options: Options = {}) {
   }
   // Trips from before usernames existed get yours the first time they are opened.
   for (const t of state.trips) shareUsername(t.id);
+  // Trips joined before places were claimed get theirs the first time they are opened.
+  for (const t of state.trips) claim(t.id);
 
   const active = () => state.trips.find((t) => t.id === state.activeId);
 
@@ -199,11 +205,37 @@ export async function createStore(repo: Repo, options: Options = {}) {
     save(() => repo.setMeta('myName', name));
   }
 
-  function setMe(tripId: string, memberId: string) {
+  function memberOf(tripId: string, memberId: string) {
+    return state.trips.find((t) => t.id === tripId)?.members.find((m) => m.id === memberId);
+  }
+
+  /**
+   * Say which member you are. The place is tied to this device, so two people cannot both be Nong;
+   * the first to claim it keeps it. Returns why you cannot be them, or ''.
+   */
+  function setMe(tripId: string, memberId: string): string {
+    const before = state.me[tripId];
+    if (!isSample(tripId)) {
+      const taken = memberOf(tripId, memberId)?.claimedBy;
+      if (taken && taken !== deviceId) return `${nameOfMember(tripId, memberId)} is already someone else. Ask the trip's owner to free the name.`;
+      // Letting go of the old place first, so only one place is yours.
+      if (before && before !== memberId && memberOf(tripId, before)?.claimedBy === deviceId) {
+        commit(tripId, { type: 'member.release', memberId: before });
+      }
+    }
     rememberName(tripId, nameOfMember(tripId, memberId));
     state.me[tripId] = memberId;
     saveEntry('me', tripId, memberId);
+    claim(tripId);
     shareUsername(tripId);
+    return '';
+  }
+
+  /** Record that this device is the person it says it is, once. */
+  function claim(tripId: string) {
+    const id = state.me[tripId];
+    if (!id || isSample(tripId) || memberOf(tripId, id)?.claimedBy) return;
+    if (memberOf(tripId, id)) commit(tripId, { type: 'member.claim', memberId: id });
   }
 
   /** Your username goes with you into every trip, next to whatever name you use there. */
@@ -268,7 +300,11 @@ export async function createStore(repo: Repo, options: Options = {}) {
   };
 
   /** The member this device belongs to on the open trip, if they are still on it. */
-  const me = () => active()?.members.find((m) => m.id === (state.me[state.activeId] ?? (isSample(state.activeId) ? SAMPLE_YOU : '')))?.id;
+  const me = () => {
+    const found = active()?.members.find((m) => m.id === (state.me[state.activeId] ?? (isSample(state.activeId) ? SAMPLE_YOU : '')));
+    // Someone else took this place first (two devices picked the same name); ask who you are again.
+    return found && (!found.claimedBy || found.claimedBy === deviceId || isSample(state.activeId)) ? found.id : undefined;
+  };
 
   /** Trips where a new name for yourself could be applied. */
   function renameChoices(name: string) {
@@ -328,6 +364,12 @@ export async function createStore(repo: Repo, options: Options = {}) {
     const localOnly = [...log.values()].filter((op) => op.tripId === tripId && !inLink.has(op.id));
 
     const before = state.trips.find((t) => t.id === tripId);
+    // Opening a link to a trip you left brings it back.
+    if (state.left.includes(tripId)) {
+      state.left = state.left.filter((id) => id !== tripId);
+      refresh();
+      await save(() => repo.setMeta('left', [...state.left]));
+    }
     await merge(fresh);
     if (!state.trips.some((t) => t.id === tripId)) commit(tripId, { type: 'trip.restore' });
     select(tripId);
@@ -421,9 +463,55 @@ export async function createStore(repo: Repo, options: Options = {}) {
     return commit(tripId, { type: 'expense.put', expense, base: revisionOf(drafts, tripId, expenseId)! });
   }
 
+  /** What this device may do on a trip. Trips from before owners existed can be deleted by anyone. */
+  function role(tripId = state.activeId) {
+    const trip = state.trips.find((t) => t.id === tripId);
+    const mine = tripId === state.activeId ? me() : state.me[tripId];
+    const owner = !!trip?.owner && trip.owner === mine;
+    return { owner, canDelete: !!trip && (!trip.owner || owner), canLeave: !!trip && !isSample(tripId) };
+  }
+
+  /**
+   * Take this trip off this device. Everyone else keeps it, and you can come back with an invite link.
+   * Your place is freed. Returns why you cannot, or a function that brings the trip back.
+   */
+  function leaveTrip(tripId: string): string | (() => void) {
+    const trip = state.trips.find((t) => t.id === tripId);
+    if (!trip || isSample(tripId)) return 'This trip cannot be left.';
+    const mine = state.me[tripId];
+    if (trip.owner && trip.owner === mine && trip.members.length > 1) {
+      return 'You own this trip. Make someone else the owner first, or delete the trip.';
+    }
+    if (mine && memberOf(tripId, mine)?.claimedBy === deviceId) commit(tripId, { type: 'member.release', memberId: mine });
+    state.left = [...state.left, tripId];
+    refresh();
+    save(() => repo.setMeta('left', [...state.left])).then(() => options.onSaved?.());
+    return () => {
+      state.left = state.left.filter((id) => id !== tripId);
+      refresh();
+      select(tripId);
+      claim(tripId);
+      save(() => repo.setMeta('left', [...state.left])).then(() => options.onSaved?.());
+    };
+  }
+
+  /** Hand the trip to someone else. Returns why not, or ''. */
+  function makeOwner(memberId: string): string {
+    return commit(state.activeId, { type: 'trip.owner', memberId });
+  }
+
+  /** Free a name that someone's old device is still holding, so its person can take it again. */
+  function freeName(memberId: string): string {
+    return commit(state.activeId, { type: 'member.release', memberId });
+  }
+
   return {
     state,
     repo,
+    role,
+    leaveTrip,
+    makeOwner,
+    freeName,
     revision,
     history,
     isMine: (v: Version) => mineStep(state.activeId, v),
@@ -469,7 +557,11 @@ export async function createStore(repo: Repo, options: Options = {}) {
       ids.forEach((memberId, i) => {
         commit(id, { type: 'member.add', member: { id: memberId, name: (!i && state.myName) || `Person ${i + 1}` } });
       });
-      if (ids[0]) setMe(id, ids[0]);
+      if (ids[0]) {
+        setMe(id, ids[0]);
+        // Whoever starts a trip owns it.
+        commit(id, { type: 'trip.owner', memberId: ids[0] });
+      }
       return '';
     },
 

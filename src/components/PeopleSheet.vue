@@ -60,6 +60,16 @@ function add() {
   justAdded.value.push(name);
   emit('added', trip.value!.members.at(-1)!.id);
 }
+const isOwner = computed(() => props.store.role().owner);
+const ownerId = computed(() => trip.value?.owner);
+function handOver(id: string) {
+  error.value = props.store.makeOwner(id);
+  if (!error.value) view.value = 'list';
+}
+function free(id: string) {
+  error.value = props.store.freeName(id);
+}
+const joined = (at?: string) => (at ? new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
 function remove(id: string) {
   error.value = props.store.removeMember(id);
   if (!error.value) view.value = 'list';
@@ -79,6 +89,7 @@ function remove(id: string) {
               <small v-if="isPlaceholder(m.name) && m.id !== mine" class="todo">No name yet</small>
               <small v-else-if="standing(m.id)" :class="standing(m.id)!.tone">{{ standing(m.id)!.text }}</small>
               <small v-else-if="m.username">@{{ m.username }}</small>
+              <small v-if="m.id === ownerId" class="owner">Owner</small>
             </span>
             <ChevronRight :size="16" class="go" aria-hidden="true" />
           </button>
@@ -106,6 +117,9 @@ function remove(id: string) {
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <button type="submit" class="btn btn--pop">Save</button>
       </form>
+      <p v-if="who.joinedAt" class="muted joined">{{ who.claimedBy ? 'Joined' : 'First joined' }} {{ joined(who.joinedAt) }}{{ who.id === ownerId ? ' · Owner' : '' }}</p>
+      <button v-if="isOwner && who.id !== mine && who.id !== ownerId" type="button" class="remove neutral" @click="handOver(who.id)">Make {{ who.name }} the owner</button>
+      <button v-if="isOwner && who.id !== mine && who.claimedBy" type="button" class="remove neutral" @click="free(who.id)">Free this name (their phone was lost or changed)</button>
       <button v-if="who.id !== mine" type="button" class="remove" @click="remove(who.id)"><X :size="13" aria-hidden="true" />Remove {{ who.name }} from this trip</button>
     </template>
 
@@ -147,5 +161,8 @@ i { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 1.3px sol
 .one { display: flex; flex-direction: column; gap: 12px; }
 .one label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; }
 .one label em { display: block; font-style: normal; font-weight: 500; color: var(--muted); font-size: 12px; }
+.who small.owner { color: var(--ink); }
+.joined { margin: 0; font-size: 12px; }
+.remove.neutral { color: var(--ink); }
 .remove { display: inline-flex; align-self: flex-start; align-items: center; gap: 5px; padding: 6px 0; border: 0; background: none; color: var(--bad); font: inherit; font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 </style>

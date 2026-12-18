@@ -5,6 +5,10 @@ export interface Member {
   username?: string;
   /** Order of joining, removed people included. Keeps each person's colour and figure fixed. */
   slot?: number;
+  /** The device that said "this is me". Absent until someone takes the place, or after they let go of it. */
+  claimedBy?: string;
+  /** When someone first took this place. Kept if they later let go. */
+  joinedAt?: string;
 }
 
 export type SplitMode = 'exact' | 'percent' | 'shares';
@@ -48,6 +52,8 @@ export interface Trip {
   expenses: Expense[];
   repayments: Repayment[];
   createdAt: string;
+  /** The member who can delete the trip for everyone. Absent on trips from before owners existed: anyone may delete those. */
+  owner?: string;
 }
 
 export interface Payment {

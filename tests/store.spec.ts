@@ -244,7 +244,7 @@ describe('store', () => {
     store.saveExpense({ title: 'Taxi', amount: 1000, paidBy: one, splitBetween: [one, two] });
     const before = [...balances(store.active()!)];
     expect(store.renameMember(one, ' Ann ')).toBe('');
-    expect(store.active()!.members[0]).toEqual({ id: one, name: 'Ann', slot: 0 });
+    expect(store.active()!.members[0]).toMatchObject({ id: one, name: 'Ann', slot: 0 });
     expect([...balances(store.active()!)]).toEqual(before);
     expect(store.renameMember(two, 'ann')).toContain('already');
     expect(store.renameMember(two, '   ')).toBe('');

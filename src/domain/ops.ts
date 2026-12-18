@@ -15,6 +15,12 @@ export type Change =
   | { type: 'member.rename'; memberId: string; name: string }
   | { type: 'member.username'; memberId: string; username: string }
   | { type: 'member.remove'; memberId: string }
+  /** "This is me": ties the place to the device that said so. The first claim the server numbers wins. */
+  | { type: 'member.claim'; memberId: string }
+  /** Lets go of a place so someone else can take it. Its claimant or the owner may do it. */
+  | { type: 'member.release'; memberId: string }
+  /** Hands the trip to a member. Only the owner may, or the member themselves while nobody owns it. */
+  | { type: 'trip.owner'; memberId: string }
   /** `base` is the version the person was looking at when they edited, so concurrent edits can be merged. */
   | { type: 'expense.put'; expense: Expense; base?: string }
   | { type: 'expense.delete'; expenseId: string }
@@ -74,6 +80,7 @@ export interface Draft {
   createdAt: string;
   sample: boolean;
   deleted: boolean;
+  owner?: string;
   members: Map<string, Deletable<Member>>;
   expenses: Map<string, Deletable<Expense>>;
   repayments: Map<string, Deletable<Repayment>>;
@@ -108,8 +115,11 @@ function splitProblem(split: Split, people: string[], amount: number): string {
   return values.every((v) => v <= MAX_SHARES) ? '' : 'Keep shares to 9,000 or less.';
 }
 
+/** Who is asking, which some rules need. A full `Op` already carries both. */
+type Asker = { by?: string; deviceId?: string };
+
 /** Why this change cannot be applied, or an empty string when it can. */
-export function problem(drafts: Drafts, tripId: string, change: Change): string {
+export function problem(drafts: Drafts, tripId: string, change: Change & Asker): string {
   const trip = drafts.get(tripId);
   if (change.type === 'trip.create') {
     return id(tripId) && text(change.name, NAME_LIMITS.trip) ? '' : 'A trip needs a name of up to 40 characters.';
@@ -119,6 +129,23 @@ export function problem(drafts: Drafts, tripId: string, change: Change): string 
   switch (change.type) {
     case 'trip.rename':
       return text(change.name, NAME_LIMITS.trip) ? '' : 'A trip needs a name of up to 40 characters.';
+    case 'trip.delete': case 'trip.restore':
+      return trip.owner && change.by !== trip.owner ? 'Only the owner can delete this trip. You can leave it instead.' : '';
+    case 'trip.owner':
+      if (!trip.members.has(change.memberId)) return 'That person is not on the trip.';
+      if (trip.owner) return change.by === trip.owner ? '' : 'Only the owner can hand the trip over.';
+      return change.by === change.memberId ? '' : 'Only you can make yourself the owner.';
+    case 'member.claim': {
+      const m = trip.members.get(change.memberId);
+      if (!m) return 'That person is not on the trip.';
+      return m.claimedBy && m.claimedBy !== change.deviceId ? `${m.name} is already someone else.` : '';
+    }
+    case 'member.release': {
+      const m = trip.members.get(change.memberId);
+      if (!m) return 'That person is not on the trip.';
+      return !m.claimedBy || m.claimedBy === change.deviceId || (trip.owner && change.by === trip.owner)
+        ? '' : 'Only the person themselves or the owner can free this name.';
+    }
     case 'member.add':
       return id(change.member?.id) && text(change.member.name, NAME_LIMITS.member)
         ? '' : 'A person needs a name of up to 24 characters.';
@@ -240,6 +267,14 @@ function apply(drafts: Drafts, op: Op) {
     case 'member.rename': trip.members.get(op.memberId)!.name = op.name.trim(); break;
     case 'member.username': trip.members.get(op.memberId)!.username = op.username.trim(); break;
     case 'member.remove': mark(trip.members, op.memberId, true); break;
+    case 'member.claim': {
+      const m = trip.members.get(op.memberId)!;
+      m.claimedBy = op.deviceId;
+      m.joinedAt ??= op.at;
+      break;
+    }
+    case 'member.release': delete trip.members.get(op.memberId)!.claimedBy; break;
+    case 'trip.owner': trip.owner = op.memberId; break;
     case 'expense.put': {
       const steps = trip.history.get(op.expense.id) ?? [];
       trip.history.set(op.expense.id, steps);
@@ -318,9 +353,14 @@ export function toTrips(drafts: Drafts): Trip[] {
     const members = everyone.filter((m) => !m.deleted || used.has(m.id)).map((m) => {
       const n = (seen.get(m.name.toLowerCase()) ?? 0) + 1;
       seen.set(m.name.toLowerCase(), n);
-      return { id: m.id, slot: m.slot, name: n > 1 ? `${m.name} (${n})` : m.name, ...(m.username ? { username: m.username } : {}) };
+      return {
+        id: m.id, slot: m.slot, name: n > 1 ? `${m.name} (${n})` : m.name,
+        ...(m.username ? { username: m.username } : {}),
+        ...(m.claimedBy ? { claimedBy: m.claimedBy } : {}),
+        ...(m.joinedAt ? { joinedAt: m.joinedAt } : {}),
+      };
     });
-    return { id: t.id, name: t.name, createdAt: t.createdAt, members, expenses, repayments };
+    return { id: t.id, name: t.name, createdAt: t.createdAt, members, expenses, repayments, ...(t.owner ? { owner: t.owner } : {}) };
   });
 }
 

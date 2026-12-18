@@ -16,20 +16,6 @@ export type SyncStatus = 'local' | 'offline' | 'syncing' | 'synced' | 'error';
 
 const BATCH = 200;
 
-export function httpTransport(url: string): Transport {
-  return async (body) => {
-    const response = await fetch(`${url.replace(/\/$/, '')}/sync`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) throw new Error(`Sync failed with status ${response.status}`);
-    return response.json();
-  };
-}
-
 /** One push and pull, repeated until there is nothing left to send or fetch. */
 export async function syncOnce(store: Store, transport: Transport) {
   for (;;) {
@@ -54,7 +40,7 @@ export async function syncOnce(store: Store, transport: Transport) {
 /** Keeps trying in the background: on start, reconnect, return to the tab, and on a timer. */
 export function createSync(store: Store, transport: Transport | null) {
   const status = ref<SyncStatus>(transport ? 'syncing' : 'local');
-  if (!transport) return { status, soon: () => {}, now: () => {} };
+  if (!transport) return { status, soon: () => {}, now: () => {}, flush: async () => {} };
 
   let running = false;
   let again = false;
@@ -94,6 +80,11 @@ export function createSync(store: Store, transport: Transport | null) {
 
   return {
     status,
+    /** Send and fetch everything right now and wait for it, for things that need the server to know first, like an invite. */
+    flush: () => {
+      const task = () => syncOnce(store, transport!);
+      return navigator.locks ? navigator.locks.request('jugbaht-sync', task) : task();
+    },
     soon: () => schedule(800),
     /** Try again right now, such as when someone taps refresh. */
     now: () => { failures = 0; schedule(0); },

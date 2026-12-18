@@ -1,6 +1,7 @@
 import { idbRepo, memoryRepo } from './repo';
 import { createStore } from './trips';
-import { createSync, httpTransport } from './sync';
+import { createApi } from './api';
+import { createSync } from './sync';
 
 /** Open the database, keep tabs in step, and start syncing if a server is configured. */
 export async function boot() {
@@ -18,14 +19,15 @@ export async function boot() {
   });
 
   const url = import.meta.env.VITE_SYNC_URL as string | undefined;
-  const sync = createSync(store, url ? httpTransport(url) : null);
+  const api = url ? createApi(url, repo, store.deviceId) : null;
+  const sync = createSync(store, api?.transport ?? null);
   wake = sync.soon;
   if (channel) channel.onmessage = () => { store.reload().catch(() => {}); };
 
   // Ask the browser not to clear the data when the device runs low on space.
   navigator.storage?.persist?.().catch(() => {});
 
-  return { store, sync, durable };
+  return { store, sync, api, durable };
 }
 
 export type App = Awaited<ReturnType<typeof boot>>;

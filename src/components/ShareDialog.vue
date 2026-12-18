@@ -4,8 +4,8 @@ import { Copy, Send } from '@lucide/vue';
 import Modal from './Modal.vue';
 
 /** Shows exactly what will be sent before it goes anywhere. */
-const props = defineProps<{ title: string; text: string; detail?: string; note?: string }>();
-const emit = defineEmits<{ close: []; done: [message: string]; sent: [] }>();
+const props = defineProps<{ title: string; text: string; detail?: string; note?: string; revokable?: boolean }>();
+const emit = defineEmits<{ close: []; done: [message: string]; sent: []; revoke: [] }>();
 const full = ref(false);
 const body = computed(() => (full.value && props.detail ? props.detail : props.text));
 
@@ -43,12 +43,14 @@ async function copy() {
       <button type="button" class="btn" :class="{ 'btn--pop': !canShare }" @click="copy"><Copy :size="15" aria-hidden="true" />Copy</button>
       <button v-if="canShare" type="button" class="btn btn--pop" @click="share"><Send :size="15" aria-hidden="true" />Share to app</button>
     </div>
+    <button v-if="revokable" type="button" class="off" @click="emit('revoke')">Turn this link off</button>
   </Modal>
 </template>
 
 <style scoped>
 textarea { height: auto; min-height: 120px; padding: 10px; resize: vertical; font: 12px/1.5 var(--font); overflow-wrap: anywhere; }
 .detail { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.off { align-self: flex-start; padding: 6px 0; border: 0; background: none; color: var(--bad); font: inherit; font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .actions { display: flex; gap: 8px; }
 .actions .btn { flex: 1; }
 </style>

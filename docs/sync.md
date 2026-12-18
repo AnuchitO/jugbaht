@@ -6,7 +6,7 @@ Point the app at it with `VITE_SYNC_URL=https://api.example.com` at build time.
 
 ## The one endpoint
 
-`POST {VITE_SYNC_URL}/sync`
+`POST {VITE_SYNC_URL}/v1/sync`, with the header `Authorization: Device <deviceId>.<secret>` (see [auth.md](auth.md))
 
 ```jsonc
 // request
@@ -57,24 +57,13 @@ Every step is kept in the expense's history (`historyOf` in `src/domain/ops.ts`)
 
 The server must validate `by` (a short string) and `base` (a short string) the same way as every other field: use `problem()` from `src/domain/ops.ts`.
 
-## Still to decide with the backend
+## The server
 
-These are not in the app yet, and the server must not be exposed without them.
-
-- **Accounts and access.** Which trips may a device read and write? The server must filter `ops` and check writes per user; `deviceId` proves nothing. The app already sends cookies (`credentials: 'include'`), so configure CORS for that or serve the API from the same origin.
-- **Joining a trip.** An invite link or code, and a way to fetch a trip's history from the start for someone who joins late (the single `cursor` assumes their visible trips don't grow).
-- **Log growth.** Fine for trips; add snapshots if logs reach many thousands of ops.
-- **Syncing while the app is closed.** Today it syncs on open, on reconnect, on return to the tab and every 30 seconds. Background Sync would add this in Chromium browsers only.
+The backend is the separate **jugbaht-api** project (Go and SQLite). It does what the list above asks, and also decides who may read or write which trip. See its README and [auth.md](auth.md). Still open: snapshots for very long logs, and syncing while the app is closed (Background Sync works in Chromium only).
 
 The sample trip is never sent.
 
-## Invite links today
+## Invite links
 
-Until there is a server, **Invite** packs the trip's ops into the URL fragment (`#join=…`, see `src/store/invite.ts`). Opening it merges those ops by id, then asks who you are. It is a snapshot: nothing updates until a newer link is opened.
-
-When the backend arrives:
-
-- The link should carry an unguessable, revocable token instead of the data.
-- "Who are you?" is stored per device only, so two people can pick the same name. Record claims on the server if that matters.
-- **Delete trip** is an op that would delete the trip for everyone once synced. Add a "leave trip" action that stays on the device before turning sync on.
-
+- **With a server** (`VITE_SYNC_URL` set): the owner's **Invite** makes a short link, `#t=<token>`. The token is unguessable, expires in 30 days and the owner can turn it off. Opening it trades the token for access and the trip's whole history.
+- **Without a server**: **Invite** packs the trip's ops into the URL fragment (`#join=…`, see `src/store/invite.ts`). Opening it merges those ops by id, then asks who you are. It is a snapshot: nothing updates until a newer link is opened, and anyone holding the link holds a copy of the trip.
