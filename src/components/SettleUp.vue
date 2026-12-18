@@ -83,9 +83,9 @@ watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.va
     <header class="titlebar">
       <h2><button type="button" class="home" aria-label="Settle up, back to the first view" @click="goHome">Settle up</button></h2>
       <span class="tools">
+        <button type="button" class="icon-btn tool" aria-label="See the debts as a picture" title="See the debts as a picture" @click="view = view === 'picture' ? '' : 'picture'" :aria-pressed="view === 'picture'" :class="{ on: view === 'picture' }"><Network :size="20" aria-hidden="true" /></button>
         <button type="button" class="icon-btn tool" :class="{ on: !view }" :aria-pressed="!view" aria-label="Who pays whom" title="Who pays whom" @click="listOnly"><ListChecks :size="20" aria-hidden="true" /></button>
         <button type="button" class="icon-btn tool" aria-label="How each person stands" title="How each person stands" :aria-pressed="view === 'stands'" :class="{ on: view === 'stands' }" @click="view = view === 'stands' ? '' : 'stands'"><Scale :size="20" aria-hidden="true" /></button>
-        <button type="button" class="icon-btn tool" aria-label="See the debts as a picture" title="See the debts as a picture" @click="view = view === 'picture' ? '' : 'picture'" :aria-pressed="view === 'picture'" :class="{ on: view === 'picture' }"><Network :size="20" aria-hidden="true" /></button>
       </span>
     </header>
 
