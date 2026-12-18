@@ -48,7 +48,10 @@ const standingAmount = computed(() => {
 /** Debts that are not yours stay folded until asked for. */
 const unfolded = ref(false);
 /** The two ways to look at the same debts, one tap away from the title. */
-const view = ref<'' | 'stands' | 'picture'>('picture');
+/** Past five people the picture needs more room than a phone has: open on the list, and put your own payments first. */
+const big = computed(() => props.trip.members.length > 5);
+const first = (): '' | 'picture' => (big.value ? '' : 'picture');
+const view = ref<'' | 'stands' | 'picture'>(first());
 watch(open, (who) => { if (who) view.value = 'stands'; });
 
 /** The part-payment or free-form form, when open. */
@@ -61,7 +64,7 @@ function record(payment: Payment) {
 
 /** Back to the first view (the picture): return to the top. */
 function goHome() {
-  view.value = 'picture';
+  view.value = first();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 /** Just the list of who pays whom, no picture. */
@@ -79,7 +82,7 @@ watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.va
     <p>Add the people on this trip to see who pays whom.</p>
     <button type="button" class="btn btn--pop" @click="emit('people')">Add people</button>
   </div>
-  <div v-else class="settle">
+  <div v-else class="settle" :class="{ big }">
     <header class="titlebar">
       <h2><button type="button" class="home" aria-label="Settle up, back to the first view" @click="goHome">Settle up</button></h2>
       <span class="tools">
@@ -106,12 +109,12 @@ watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.va
       </div>
     </section>
 
-    <header v-if="standing && toPay.length + toReceive.length > 1" class="status" :class="standingTone">
+    <header v-if="standing && toPay.length + toReceive.length > 1" class="status mine" :class="standingTone">
       <span>{{ standing }}</span>
       <strong v-if="standingAmount">{{ standingAmount }}</strong>
     </header>
 
-    <section v-if="toPay.length" aria-labelledby="s-pay">
+    <section v-if="toPay.length" class="mine" aria-labelledby="s-pay">
       <h3 id="s-pay">You pay</h3>
       <ul>
         <li v-for="p in toPay" :key="p.from + p.to" class="pay-row">
@@ -130,7 +133,7 @@ watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.va
       </ul>
     </section>
 
-    <section v-if="toReceive.length" aria-labelledby="s-get">
+    <section v-if="toReceive.length" class="mine" aria-labelledby="s-get">
       <div class="head">
         <h3 id="s-get">You get paid</h3>
         <button v-if="toReceive.length > 1" type="button" class="btn" @click="asking = {}"><QrCode :size="15" aria-hidden="true" />Ask everyone</button>
@@ -202,6 +205,8 @@ watch(() => props.payments.length, (n) => { if (selected.value >= n) selected.va
 
 <style scoped>
 .blank { margin: auto; padding: 32px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
+.big .titlebar { order: -3; }
+.big .mine { order: -2; }
 .settle { display: flex; flex-direction: column; gap: 14px; padding: 14px; }
 h3 { margin: 0; font-size: 13px; font-weight: 800; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
