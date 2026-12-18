@@ -606,7 +606,7 @@ function renameMember(id: string, name: string) {
       @pick="pickMe" @add="addMe" @close="closeWho"
     />
     <WhoDialog
-      v-else-if="choosing && trip" :title="`Who are you on ${trip.name}?`" :members="trip.members" :me="me" :my-name="store.state.myName" :spare="spareIn(trip.members)?.name" :error="whoError"
+      v-else-if="choosing && trip" :title="`Who are you on ${trip.name}?`" :members="shown!.members" :me="me" :my-name="store.state.myName" :spare="spareIn(trip.members)?.name" :error="whoError"
       @pick="pickMe" @add="addMe" @close="closeWho"
     />
 

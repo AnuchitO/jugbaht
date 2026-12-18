@@ -214,18 +214,34 @@ export async function createStore(repo: Repo, options: Options = {}) {
     commit(tripId, { type: 'member.username', memberId: mine.id, username: state.myName });
   }
 
-  /** A name only you see for someone, shown instead of the name they chose. */
+  /**
+   * A name only you see for someone, shown instead of the name they chose. Someone with a username is
+   * the same person on every trip, so they keep one nickname on all of them.
+   */
   function setNickname(tripId: string, memberId: string, nickname: string) {
-    const key = `${tripId}:${memberId}`;
     const clean = nickname.trim().slice(0, NAME_LIMITS.member);
-    if (clean) state.nicknames[key] = clean; else delete state.nicknames[key];
+    const username = usernameOf(tripId, memberId);
+    const gone = username
+      ? state.trips.flatMap((t) => t.members.filter((m) => m.username?.toLowerCase() === username.toLowerCase()).map((m) => `${t.id}:${m.id}`))
+      : [`${tripId}:${memberId}`];
+    const key = username ? personKey(username) : `${tripId}:${memberId}`;
+    const apply = (names: Record<string, string>) => {
+      for (const old of gone) delete names[old];
+      if (clean) names[key] = clean; else delete names[key];
+    };
+    apply(state.nicknames);
     save(async () => {
       const stored = { ...(await repo.getMeta<Record<string, string>>('nicknames')) };
-      if (clean) stored[key] = clean; else delete stored[key];
+      apply(stored);
       await repo.setMeta('nicknames', stored);
     }).then(() => options.onSaved?.());
   }
-  const nicknameOf = (tripId: string, memberId: string) => state.nicknames[`${tripId}:${memberId}`] ?? '';
+  const personKey = (username: string) => `@${username.toLowerCase()}`;
+  const usernameOf = (tripId: string, memberId: string) => state.trips.find((t) => t.id === tripId)?.members.find((m) => m.id === memberId)?.username ?? '';
+  const nicknameOf = (tripId: string, memberId: string) => {
+    const username = usernameOf(tripId, memberId);
+    return state.nicknames[`${tripId}:${memberId}`] ?? (username ? state.nicknames[personKey(username)] : undefined) ?? '';
+  };
 
   /** Another tab may have changed who you are. */
   async function reloadSettings() {

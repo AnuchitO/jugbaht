@@ -191,6 +191,24 @@ describe('store', () => {
     expect(store.state.trips.filter((t) => t.id !== 'sample').map((t) => t.members[0]!.name)).toEqual(['Anu', 'Anu', 'Boss']);
   });
 
+  it('keeps one nickname for someone on every trip they share with you', async () => {
+    const store = await open();
+    store.setProfile('Tom', []);
+    store.addTrip('Pai', 2);
+    store.addTrip('Krabi', 2);
+    store.addTrip('Nan', 2); // someone else, with no username
+    const [pai, krabi, nan] = store.state.trips.filter((t) => t.id !== 'sample');
+    const tom = (t: typeof pai) => t!.members[0]!.id;
+    store.setNickname(pai!.id, tom(pai), 'Big Tom');
+    expect(store.nicknameOf(krabi!.id, tom(krabi))).toBe('Big Tom');
+    store.setNickname(krabi!.id, tom(krabi), 'Tommy'); // changed on the other trip, changes on both
+    expect(store.nicknameOf(pai!.id, tom(pai))).toBe('Tommy');
+    store.setNickname(nan!.id, nan!.members[1]!.id, 'Only here');
+    expect(store.nicknameOf(pai!.id, pai!.members[1]!.id)).toBe('');
+    store.setNickname(pai!.id, tom(pai), ''); // cleared everywhere
+    expect(store.nicknameOf(krabi!.id, tom(krabi))).toBe('');
+  });
+
   it('leaves a nickname someone else chose unticked', async () => {
     const store = await open();
     store.addTrip('Pai', 2);

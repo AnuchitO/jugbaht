@@ -6,12 +6,12 @@ import { colorAt } from '../colors';
 import Modal from './Modal.vue';
 import PersonFigure from './PersonFigure.vue';
 
-const props = defineProps<{ title: string; members: Member[]; me?: string; myName?: string; spare?: string; error?: string }>();
+const props = defineProps<{ title: string; members: (Member & { realName?: string })[]; me?: string; myName?: string; spare?: string; error?: string }>();
 const emit = defineEmits<{ pick: [id: string]; add: [name: string]; close: [] }>();
 const name = ref('');
 /** Someone already listed under your name, to be confirmed with one tap. */
 const match = computed(() => (props.myName
-  ? props.members.find((m) => m.name.toLowerCase() === props.myName!.toLowerCase())?.id : undefined));
+  ? props.members.find((m) => (m.realName ?? m.name).toLowerCase() === props.myName!.toLowerCase())?.id : undefined));
 </script>
 
 <template>
