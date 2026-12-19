@@ -5,6 +5,7 @@ import { colorAt } from '../colors';
 import { formatBaht } from '../domain/money';
 import { balances } from '../domain/settle';
 import type { Store } from '../store/trips';
+import { BUILT_AT, VERSION_TEXT } from '../version';
 
 /** Your trips, each saying where you stand. The home screen on a phone. */
 const props = defineProps<{ store: Store }>();
@@ -45,6 +46,7 @@ function pick(id: string) {
     </ul>
 
     <button type="button" class="btn btn--pop new" @click="emit('create')"><Plus :size="16" aria-hidden="true" />New trip</button>
+    <p class="version" :title="`Built ${new Date(BUILT_AT).toLocaleString()}`">JugBaht {{ VERSION_TEXT }}</p>
   </nav>
 </template>
 
@@ -61,4 +63,5 @@ small { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nu
 small.gets { color: var(--green-ink); font-weight: 700; }
 small.owes { color: var(--ink); font-weight: 700; }
 .new { flex: none; min-height: 44px; margin-top: auto; }
+.version { flex: none; margin: 0; text-align: center; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 </style>
