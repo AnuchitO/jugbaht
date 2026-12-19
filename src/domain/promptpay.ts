@@ -11,6 +11,13 @@ export function normalizePhone(input: string): string | null {
   return /^0\d{8,9}$/.test(digits) ? digits : null;
 }
 
+/** A number as people read it: 081 234 5678, or 02 123 4567 for a Bangkok landline. Empty when it is not a number. */
+export function formatPhone(input: string): string {
+  const n = normalizePhone(input);
+  if (!n) return '';
+  return n.length === 9 ? `${n.slice(0, 2)} ${n.slice(2, 5)} ${n.slice(5)}` : `${n.slice(0, 3)} ${n.slice(3, 6)} ${n.slice(6)}`;
+}
+
 /** CRC-16/CCITT-FALSE, the checksum every bank app checks before it accepts a code. */
 export function crc16(text: string): string {
   let crc = 0xffff;

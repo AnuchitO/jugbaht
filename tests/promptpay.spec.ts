@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crc16, normalizePhone, promptPayPayload } from '../src/domain/promptpay';
+import { crc16, formatPhone, normalizePhone, promptPayPayload } from '../src/domain/promptpay';
 
 describe('crc16', () => {
   it('matches the published check value', () => expect(crc16('123456789')).toBe('29B1'));
@@ -16,6 +16,12 @@ describe('normalizePhone', () => {
     expect(normalizePhone('abc')).toBeNull();
     expect(normalizePhone('')).toBeNull();
   });
+});
+
+describe('formatPhone', () => {
+  it('groups a mobile number the way people read it', () => expect(formatPhone('+66812345678')).toBe('081 234 5678'));
+  it('groups a Bangkok landline', () => expect(formatPhone('021234567')).toBe('02 123 4567'));
+  it('is empty for anything else', () => expect(formatPhone('123')).toBe(''));
 });
 
 describe('promptPayPayload', () => {

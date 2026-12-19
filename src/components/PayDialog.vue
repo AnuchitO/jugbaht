@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Check, ImagePlus, Lock, QrCode, Send, Smartphone } from '@lucide/vue';
-import { normalizePhone, promptPayPayload } from '../domain/promptpay';
+import { Check, ImagePlus, Lock, Pencil, QrCode, Send, Smartphone } from '@lucide/vue';
+import { formatPhone, promptPayPayload } from '../domain/promptpay';
 import { formatBaht } from '../domain/money';
 import { payCard, sendCard, shrinkImage } from '../pay/card';
 import { qrMatrix, qrPath } from '../pay/qr';
-import { logoBox, PROMPTPAY_LOGO_URL } from '../pay/logo';
+import { logoBox, PROMPTPAY_LOGO_URL, THAI_QR_HEADER_URL, THAI_QR_ICON_URL } from '../pay/logo';
 import type { Store } from '../store/trips';
 import Modal from './Modal.vue';
 
@@ -29,10 +29,7 @@ async function pick(event: Event) {
 }
 const method = ref<'phone' | 'qr'>(pay.value.image ? 'qr' : 'phone');
 /** The number as the bank will know it, once it reads as one. */
-const shown = computed(() => {
-  const n = normalizePhone(phone.value);
-  return n ? `${n.slice(0, 3)} ${n.slice(3, 6)} ${n.slice(6)}` : '';
-});
+const shown = computed(() => formatPhone(phone.value));
 const canSave = computed(() => (method.value === 'phone' ? !!shown.value : !!image.value));
 function saveMethod() {
   // Only the one chosen is kept, so what people see is always what was picked.
@@ -55,8 +52,24 @@ const payload = computed(() => {
   return promptPayPayload(pay.value.phone, one.value && inCode.value ? one.value.amount : undefined);
 });
 const code = computed(() => (payload.value ? qrPath(qrMatrix(payload.value)) : undefined));
-/** The PromptPay logo in the middle of the code, in module units. */
+/** The Thai QR icon in the middle of the code, in module units. */
 const badge = computed(() => (code.value ? logoBox(code.value.size) : undefined));
+
+/** Changing the PromptPay number right under the code, without leaving it. */
+const changing = ref(false);
+const newPhone = ref('');
+const newShown = computed(() => formatPhone(newPhone.value));
+function startChange() {
+  newPhone.value = pay.value.phone;
+  error.value = '';
+  changing.value = true;
+}
+function saveNumber() {
+  error.value = props.store.setPay(newPhone.value, '');
+  if (error.value) return;
+  phone.value = pay.value.phone;
+  changing.value = false;
+}
 
 const note = computed(() => (ownPicture.value ? 'Scan with your bank app' : one.value && inCode.value ? 'PromptPay · scan with any bank app' : 'PromptPay · type the amount in your bank app'));
 
@@ -72,6 +85,7 @@ async function send(d?: Debt) {
       trip: props.trip,
       ...(sendOne ? { amount: formatBaht(sendOne.amount) } : { rows: props.debts.map((x) => ({ name: x.name, amount: formatBaht(x.amount) })) }),
       ...(useImage ? { image: pay.value.image } : { payload: promptPayPayload(pay.value.phone, amountInCode ? sendOne?.amount : undefined) }),
+      number: useImage ? undefined : formatPhone(pay.value.phone),
       note: sendOne ? (useImage || amountInCode ? undefined : 'Type the amount in your bank app') : 'Scan, then type your amount',
     });
     const text = sendOne ? `${props.me} asks for ${formatBaht(sendOne.amount)} for ${props.trip}` : `Who owes ${props.me} for ${props.trip}`;
@@ -122,14 +136,34 @@ async function send(d?: Debt) {
     <template v-else-if="one">
       <p class="amount">{{ formatBaht(one.amount) }}</p>
       <img v-if="ownPicture" :src="pay.image" alt="Your QR picture" class="qr" />
-      <svg v-else-if="code" class="qr" :viewBox="`-2 -2 ${code.size + 4} ${code.size + 4}`" role="img" :aria-label="`PromptPay QR${inCode ? ` for ${formatBaht(one.amount)}` : ''}`" shape-rendering="crispEdges">
-        <rect x="-2" y="-2" :width="code.size + 4" :height="code.size + 4" fill="#fff" />
-        <path :d="code.d" fill="#000" />
-        <template v-if="badge">
-          <rect :x="badge.plate.x" :y="badge.plate.y" :width="badge.plate.w" :height="badge.plate.h" fill="#fff" />
-          <image :href="PROMPTPAY_LOGO_URL" :x="badge.logo.x" :y="badge.logo.y" :width="badge.logo.w" :height="badge.logo.h" shape-rendering="auto" />
-        </template>
-      </svg>
+      <figure v-else-if="code" class="thaiqr">
+        <div class="band"><img :src="THAI_QR_HEADER_URL" alt="Thai QR Payment" /></div>
+        <img :src="PROMPTPAY_LOGO_URL" alt="PromptPay" class="pp" />
+        <svg class="code" :viewBox="`-2 -2 ${code.size + 4} ${code.size + 4}`" role="img" :aria-label="`PromptPay QR to ${formatPhone(pay.phone)}${inCode ? ` for ${formatBaht(one.amount)}` : ''}`" shape-rendering="crispEdges">
+          <rect x="-2" y="-2" :width="code.size + 4" :height="code.size + 4" fill="#fff" />
+          <path :d="code.d" fill="#000" />
+          <template v-if="badge">
+            <rect :x="badge.plate.x" :y="badge.plate.y" :width="badge.plate.w" :height="badge.plate.h" fill="#fff" />
+            <image :href="THAI_QR_ICON_URL" :x="badge.logo.x" :y="badge.logo.y" :width="badge.logo.w" :height="badge.logo.h" shape-rendering="auto" />
+          </template>
+        </svg>
+        <figcaption>
+          <form v-if="changing" class="renumber" @submit.prevent="saveNumber">
+            <label>
+              <span>PromptPay phone number</span>
+              <input v-model="newPhone" class="field" inputmode="tel" enterkeyhint="done" autocomplete="off" placeholder="081 234 5678" data-first />
+            </label>
+            <small v-if="newShown" class="ok"><Check :size="14" :stroke-width="3" aria-hidden="true" />{{ newShown }}</small>
+            <div class="row">
+              <button type="button" class="btn" @click="changing = false; error = ''">Cancel</button>
+              <button type="submit" class="btn btn--pop" :disabled="!newShown">Save</button>
+            </div>
+          </form>
+          <button v-else type="button" class="number" :aria-label="`PromptPay ${formatPhone(pay.phone)}. Change the number`" @click="startChange">
+            <span>PromptPay</span><strong>{{ formatPhone(pay.phone) }}</strong><Pencil :size="14" aria-hidden="true" />
+          </button>
+        </figcaption>
+      </figure>
       <p class="muted center">{{ note }}</p>
       <label v-if="pay.phone && !ownPicture" class="switch"><input v-model="inCode" type="checkbox" />Put the amount in the code</label>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -177,6 +211,21 @@ async function send(d?: Debt) {
 .drop small { color: var(--muted); font-weight: 400; }
 .private { display: flex; align-items: center; justify-content: center; gap: 5px; margin: 0; font-size: 11.5px; color: var(--muted); }
 .amount { margin: 0; text-align: center; font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.thaiqr { flex: none; width: min(100%, 300px); margin: 0 auto; overflow: hidden; border: 1px solid #d5dbe3; border-radius: 12px; background: #fff; color: #00427A; }
+.band { display: flex; justify-content: center; background: #00427A; }
+.band img { display: block; height: 46px; }
+.pp { display: block; height: 34px; margin: 12px auto 0; }
+.code { display: block; width: 100%; aspect-ratio: 1; }
+.thaiqr figcaption { padding: 0 12px 12px; }
+.number { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.number span { font-size: 12px; font-weight: 700; }
+.number strong { font-size: 19px; font-weight: 800; letter-spacing: .03em; font-variant-numeric: tabular-nums; }
+.number:hover, .number:focus-visible { background: #eef3f8; }
+.renumber { display: flex; flex-direction: column; gap: 6px; color: var(--ink); }
+.renumber span { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
+.renumber .field { width: 100%; min-height: 48px; font-size: 18px; font-weight: 700; }
+.row { display: flex; gap: 8px; }
+.row .btn { flex: 1; }
 .qr { display: block; width: min(100%, 300px); aspect-ratio: 1; margin: 0 auto; object-fit: contain; border-radius: 10px; background: #fff; }
 .center { text-align: center; }
 .switch { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 13px; font-weight: 700; cursor: pointer; }
