@@ -1,8 +1,11 @@
 import qrcode from 'qrcode-generator';
 
-/** The dark squares of a QR code for this text, row by row. */
+/**
+ * The dark squares of a QR code for this text, row by row. Level H (about 30% can be lost), so the
+ * PromptPay badge in the middle does not stop the code from being read.
+ */
 export function qrMatrix(text: string): boolean[][] {
-  const q = qrcode(0, 'M');
+  const q = qrcode(0, 'H');
   q.addData(text);
   q.make();
   const n = q.getModuleCount();

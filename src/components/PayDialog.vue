@@ -5,6 +5,7 @@ import { normalizePhone, promptPayPayload } from '../domain/promptpay';
 import { formatBaht } from '../domain/money';
 import { payCard, sendCard, shrinkImage } from '../pay/card';
 import { qrMatrix, qrPath } from '../pay/qr';
+import { LOGO_SHARE, PROMPTPAY_LOGO_URL } from '../pay/logo';
 import type { Store } from '../store/trips';
 import Modal from './Modal.vue';
 
@@ -54,6 +55,12 @@ const payload = computed(() => {
   return promptPayPayload(pay.value.phone, one.value && inCode.value ? one.value.amount : undefined);
 });
 const code = computed(() => (payload.value ? qrPath(qrMatrix(payload.value)) : undefined));
+/** The PromptPay badge in the middle of the code, in module units. */
+const badge = computed(() => {
+  if (!code.value) return undefined;
+  const size = code.value.size * LOGO_SHARE;
+  return { size, at: (code.value.size - size) / 2 };
+});
 
 const note = computed(() => (ownPicture.value ? 'Scan with your bank app' : one.value && inCode.value ? 'PromptPay · scan with any bank app' : 'PromptPay · type the amount in your bank app'));
 
@@ -122,6 +129,7 @@ async function send(d?: Debt) {
       <svg v-else-if="code" class="qr" :viewBox="`-2 -2 ${code.size + 4} ${code.size + 4}`" role="img" :aria-label="`PromptPay QR${inCode ? ` for ${formatBaht(one.amount)}` : ''}`" shape-rendering="crispEdges">
         <rect x="-2" y="-2" :width="code.size + 4" :height="code.size + 4" fill="#fff" />
         <path :d="code.d" fill="#000" />
+        <image v-if="badge" :href="PROMPTPAY_LOGO_URL" :x="badge.at" :y="badge.at" :width="badge.size" :height="badge.size" />
       </svg>
       <p class="muted center">{{ note }}</p>
       <label v-if="pay.phone && !ownPicture" class="switch"><input v-model="inCode" type="checkbox" />Put the amount in the code</label>

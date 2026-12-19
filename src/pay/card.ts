@@ -1,4 +1,5 @@
 import { qrMatrix } from './qr';
+import { LOGO_SHARE, PROMPTPAY_LOGO_URL } from './logo';
 
 export interface CardInput {
   /** "Tom pays Nong" or "Who owes Nong". */
@@ -94,6 +95,10 @@ export async function payCard(input: CardInput): Promise<Blob> {
     g.fillStyle = '#000000';
     m.forEach((row, r) => row.forEach((dark, c) => { if (dark) g.fillRect(ox + c * cell, oy + r * cell, cell, cell); }));
     g.fillStyle = '#1b1712';
+    // The PromptPay badge goes in the middle; the code's error correction covers it.
+    const badge = side * LOGO_SHARE;
+    const logo = await loadImage(PROMPTPAY_LOGO_URL);
+    g.drawImage(logo, ox + (side - badge) / 2, oy + (side - badge) / 2, badge, badge);
   }
   y += QR + 24;
 

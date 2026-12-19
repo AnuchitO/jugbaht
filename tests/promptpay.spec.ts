@@ -61,3 +61,35 @@ describe('the QR picture', () => {
     }
   });
 });
+
+describe('the PromptPay badge', () => {
+  it('still decodes when the badge covers the middle of the code', async () => {
+    const { default: jsQR } = await import('jsqr');
+    const { qrMatrix } = await import('../src/pay/qr');
+    const { LOGO_SHARE } = await import('../src/pay/logo');
+    const payload = promptPayPayload('0812345678', 160833);
+    const m = qrMatrix(payload);
+    // Blank the modules under the badge, as the badge would, then draw the picture.
+    const n = m.length;
+    const side = Math.ceil(n * LOGO_SHARE);
+    const from = Math.floor((n - side) / 2);
+    const cover = m.map((row, r) => row.map((dark, c) => (r >= from && r < from + side && c >= from && c < from + side ? false : dark)));
+    const scale = 6;
+    const quiet = 4;
+    const size = (n + quiet * 2) * scale;
+    const data = new Uint8ClampedArray(size * size * 4).fill(255);
+    cover.forEach((row, r) => row.forEach((dark, c) => {
+      if (!dark) return;
+      for (let y = 0; y < scale; y++) for (let x = 0; x < scale; x++) {
+        const i = (((r + quiet) * scale + y) * size + (c + quiet) * scale + x) * 4;
+        data[i] = data[i + 1] = data[i + 2] = 0;
+      }
+    }));
+    expect(jsQR(data, size, size)?.data).toBe(payload);
+  });
+
+  it('is an SVG picture the screen and the sent card can both use', async () => {
+    const { PROMPTPAY_LOGO_URL } = await import('../src/pay/logo');
+    expect(PROMPTPAY_LOGO_URL.startsWith('data:image/svg+xml')).toBe(true);
+  });
+});
