@@ -1,19 +1,24 @@
+import logoSvg from './promptpay-logo.svg?raw';
+
 /**
- * The badge in the middle of a PromptPay QR, so people can see it is a Thai PromptPay code.
- * It is one SVG, used both on screen and in the picture that is sent.
- *
- * To use the official PromptPay artwork instead, replace `BADGE` with that SVG (keep the
- * 100 x 100 viewBox and a white background, the code behind it must stay readable).
+ * The PromptPay logo in the middle of the QR, so people can see it is a Thai PromptPay code.
+ * The same logo is used on screen and in the picture that is sent.
  */
-const BADGE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<rect x="2" y="2" width="96" height="96" rx="18" fill="#ffffff"/>
-<rect x="6" y="6" width="88" height="88" rx="14" fill="#0a4ea3"/>
-<text x="50" y="44" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#ffffff">PromptPay</text>
-<text x="50" y="68" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#ffd34d">THAI QR</text>
-</svg>`;
+export const PROMPTPAY_LOGO_URL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(logoSvg)}`;
 
-/** The badge as an image address, usable by an <image> element or by drawImage. */
-export const PROMPTPAY_LOGO_URL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(BADGE)}`;
+/** The logo's width over its height (180 x 50). */
+const ASPECT = 180 / 50;
+/** Share of the code's width the logo takes. The QR's error correction (level H) covers it. */
+const WIDTH_SHARE = 0.36;
+/** White space around the logo, in modules, so it never touches the dark squares. */
+const PAD = 1;
 
-/** Share of the code's width the badge covers. Kept small; the QR's error correction covers it. */
-export const LOGO_SHARE = 0.22;
+interface Box { x: number; y: number; w: number; h: number }
+
+/** Where the white plate and the logo go on a code `n` modules wide, in modules. */
+export function logoBox(n: number): { plate: Box; logo: Box } {
+  const w = n * WIDTH_SHARE;
+  const h = w / ASPECT;
+  const logo = { x: (n - w) / 2, y: (n - h) / 2, w, h };
+  return { logo, plate: { x: logo.x - PAD, y: logo.y - PAD, w: w + PAD * 2, h: h + PAD * 2 } };
+}

@@ -62,34 +62,42 @@ describe('the QR picture', () => {
   });
 });
 
-describe('the PromptPay badge', () => {
-  it('still decodes when the badge covers the middle of the code', async () => {
+describe('the PromptPay logo', () => {
+  it('leaves the code readable with the logo over its middle', async () => {
     const { default: jsQR } = await import('jsqr');
     const { qrMatrix } = await import('../src/pay/qr');
-    const { LOGO_SHARE } = await import('../src/pay/logo');
-    const payload = promptPayPayload('0812345678', 160833);
-    const m = qrMatrix(payload);
-    // Blank the modules under the badge, as the badge would, then draw the picture.
-    const n = m.length;
-    const side = Math.ceil(n * LOGO_SHARE);
-    const from = Math.floor((n - side) / 2);
-    const cover = m.map((row, r) => row.map((dark, c) => (r >= from && r < from + side && c >= from && c < from + side ? false : dark)));
-    const scale = 6;
-    const quiet = 4;
-    const size = (n + quiet * 2) * scale;
-    const data = new Uint8ClampedArray(size * size * 4).fill(255);
-    cover.forEach((row, r) => row.forEach((dark, c) => {
-      if (!dark) return;
-      for (let y = 0; y < scale; y++) for (let x = 0; x < scale; x++) {
-        const i = (((r + quiet) * scale + y) * size + (c + quiet) * scale + x) * 4;
-        data[i] = data[i + 1] = data[i + 2] = 0;
-      }
-    }));
-    expect(jsQR(data, size, size)?.data).toBe(payload);
+    const { logoBox } = await import('../src/pay/logo');
+    const payloads = [promptPayPayload('0812345678'), promptPayPayload('0812345678', 160833), promptPayPayload('0898765432', 99999999)];
+    for (const payload of payloads) {
+      const m = qrMatrix(payload);
+      const n = m.length;
+      // Blank every module the white plate touches, as the logo would.
+      const { plate } = logoBox(n);
+      const hidden = (v: number, from: number, size: number) => v + 1 > from && v < from + size;
+      const cover = m.map((row, r) => row.map((dark, c) => dark && !(hidden(r, plate.y, plate.h) && hidden(c, plate.x, plate.w))));
+      const scale = 6;
+      const quiet = 4;
+      const size = (n + quiet * 2) * scale;
+      const data = new Uint8ClampedArray(size * size * 4).fill(255);
+      cover.forEach((row, r) => row.forEach((dark, c) => {
+        if (!dark) return;
+        for (let y = 0; y < scale; y++) for (let x = 0; x < scale; x++) {
+          const i = (((r + quiet) * scale + y) * size + (c + quiet) * scale + x) * 4;
+          data[i] = data[i + 1] = data[i + 2] = 0;
+        }
+      }));
+      expect(jsQR(data, size, size)?.data).toBe(payload);
+    }
   });
 
-  it('is an SVG picture the screen and the sent card can both use', async () => {
-    const { PROMPTPAY_LOGO_URL } = await import('../src/pay/logo');
-    expect(PROMPTPAY_LOGO_URL.startsWith('data:image/svg+xml')).toBe(true);
+  it('stays clear of the corner squares and the timing lines', async () => {
+    const { logoBox } = await import('../src/pay/logo');
+    for (const n of [25, 41, 57, 77]) {
+      const { plate } = logoBox(n);
+      // Finder squares fill the first and last 8 rows; the timing lines are row and column 6.
+      expect(plate.y).toBeGreaterThan(8);
+      expect(plate.y + plate.h).toBeLessThan(n - 8);
+      expect(plate.x).toBeGreaterThan(6);
+    }
   });
 });
