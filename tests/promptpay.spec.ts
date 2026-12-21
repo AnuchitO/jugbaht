@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crc16, normalizePhone, promptPayPayload } from '../src/domain/promptpay';
+import { crc16, formatPhone, normalizePhone, promptPayPayload } from '../src/domain/promptpay';
 
 describe('crc16', () => {
   it('matches the published check value', () => expect(crc16('123456789')).toBe('29B1'));
@@ -16,6 +16,12 @@ describe('normalizePhone', () => {
     expect(normalizePhone('abc')).toBeNull();
     expect(normalizePhone('')).toBeNull();
   });
+});
+
+describe('formatPhone', () => {
+  it('groups a mobile number the way people read it', () => expect(formatPhone('+66812345678')).toBe('081 234 5678'));
+  it('groups a Bangkok landline', () => expect(formatPhone('021234567')).toBe('02 123 4567'));
+  it('is empty for anything else', () => expect(formatPhone('123')).toBe(''));
 });
 
 describe('promptPayPayload', () => {
@@ -58,6 +64,46 @@ describe('the QR picture', () => {
         }
       }));
       expect(jsQR(data, size, size)?.data).toBe(payload);
+    }
+  });
+});
+
+describe('the PromptPay logo', () => {
+  it('leaves the code readable with the logo over its middle', async () => {
+    const { default: jsQR } = await import('jsqr');
+    const { qrMatrix } = await import('../src/pay/qr');
+    const { logoBox } = await import('../src/pay/logo');
+    const payloads = [promptPayPayload('0812345678'), promptPayPayload('0812345678', 160833), promptPayPayload('0898765432', 99999999)];
+    for (const payload of payloads) {
+      const m = qrMatrix(payload);
+      const n = m.length;
+      // Blank every module the white plate touches, as the logo would.
+      const { plate } = logoBox(n);
+      const hidden = (v: number, from: number, size: number) => v + 1 > from && v < from + size;
+      const cover = m.map((row, r) => row.map((dark, c) => dark && !(hidden(r, plate.y, plate.h) && hidden(c, plate.x, plate.w))));
+      const scale = 6;
+      const quiet = 4;
+      const size = (n + quiet * 2) * scale;
+      const data = new Uint8ClampedArray(size * size * 4).fill(255);
+      cover.forEach((row, r) => row.forEach((dark, c) => {
+        if (!dark) return;
+        for (let y = 0; y < scale; y++) for (let x = 0; x < scale; x++) {
+          const i = (((r + quiet) * scale + y) * size + (c + quiet) * scale + x) * 4;
+          data[i] = data[i + 1] = data[i + 2] = 0;
+        }
+      }));
+      expect(jsQR(data, size, size)?.data).toBe(payload);
+    }
+  });
+
+  it('stays clear of the corner squares and the timing lines', async () => {
+    const { logoBox } = await import('../src/pay/logo');
+    for (const n of [25, 41, 57, 77]) {
+      const { plate } = logoBox(n);
+      // Finder squares fill the first and last 8 rows; the timing lines are row and column 6.
+      expect(plate.y).toBeGreaterThan(8);
+      expect(plate.y + plate.h).toBeLessThan(n - 8);
+      expect(plate.x).toBeGreaterThan(6);
     }
   });
 });

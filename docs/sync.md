@@ -6,6 +6,8 @@ Point the app at it with `VITE_SYNC_URL=https://api.example.com` at build time.
 
 ## The one endpoint
 
+This is **sync API v1** (`SYNC_API_VERSION` in `src/version.ts`, shown at the bottom of the trips list). Raise it whenever the request or response below changes.
+
 `POST {VITE_SYNC_URL}/v1/sync`, with the header `Authorization: Device <deviceId>.<secret>` (see [auth.md](auth.md))
 
 ```jsonc

@@ -13,6 +13,9 @@ onMounted(() => {
 });
 /** A tap on the dimmed page behind the dialog closes it, like the close button. */
 function outside(event: MouseEvent) {
+  // Only a tap on the dialog itself can be on the backdrop. Pressing Enter in a form "clicks" its
+  // submit button at 0,0, which would otherwise read as a tap outside and close the dialog.
+  if (event.target !== dialog.value) return;
   const box = dialog.value?.getBoundingClientRect();
   if (!box) return;
   const inside = event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;

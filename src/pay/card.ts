@@ -1,4 +1,5 @@
 import { qrMatrix } from './qr';
+import { logoBox, PROMPTPAY_LOGO_ASPECT, PROMPTPAY_LOGO_URL, THAI_QR_HEADER_ASPECT, THAI_QR_HEADER_URL, THAI_QR_ICON_URL, THAI_QR_NAVY } from './logo';
 
 export interface CardInput {
   /** "Tom pays Nong" or "Who owes Nong". */
@@ -12,6 +13,8 @@ export interface CardInput {
   /** QR text (PromptPay payload), or the receiver's own QR picture as a data URL. */
   payload?: string;
   image?: string;
+  /** The PromptPay number, shown under the code so you can tell which number it pays. */
+  number?: string;
   /** Small text under the code. */
   note?: string;
 }
@@ -19,6 +22,10 @@ export interface CardInput {
 const W = 720;
 const PAD = 48;
 const QR = 480;
+/** The Thai QR Payment card around a PromptPay code: navy band, PromptPay logo, code, number. */
+const BAND = 84;
+const LOGO_ROW = 78;
+const NUMBER_ROW = 64;
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -32,7 +39,8 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 /** A picture to send in any chat: who pays whom, how much, and the code to scan. */
 export async function payCard(input: CardInput): Promise<Blob> {
   const rows = input.rows ?? [];
-  const height = PAD + 44 + 36 + (input.amount ? 110 : rows.length * 46 + 10) + QR + 60 + (input.note ? 50 : 0) + PAD;
+  const card = input.payload ? BAND + LOGO_ROW + NUMBER_ROW : 0;
+  const height = PAD + 44 + 36 + (input.amount ? 110 : rows.length * 46 + 10) + card + QR + 60 + (input.note ? 50 : 0) + PAD;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = height;
@@ -85,6 +93,29 @@ export async function payCard(input: CardInput): Promise<Blob> {
     const h = img.height * scale;
     g.drawImage(img, x + (QR - w) / 2, y + (QR - h) / 2, w, h);
   } else if (input.payload) {
+    // The layout Thai banks use: navy band with the Thai QR Payment logo, the PromptPay logo,
+    // the code with the Thai QR icon in its middle, then the number it pays.
+    const rounded = (top: number, h: number, radii: number[]) => {
+      g.beginPath();
+      if (typeof g.roundRect === 'function') g.roundRect(x, top, QR, h, radii); else g.rect(x, top, QR, h);
+    };
+    rounded(y, card + QR, [16]);
+    g.fillStyle = '#ffffff';
+    g.fill();
+    g.strokeStyle = '#d5dbe3';
+    g.lineWidth = 2;
+    g.stroke();
+    rounded(y, BAND, [16, 16, 0, 0]);
+    g.fillStyle = THAI_QR_NAVY;
+    g.fill();
+    const headerW = BAND * THAI_QR_HEADER_ASPECT;
+    g.drawImage(await loadImage(THAI_QR_HEADER_URL), x + (QR - headerW) / 2, y, headerW, BAND);
+    y += BAND;
+    const ppH = 54;
+    const ppW = ppH * PROMPTPAY_LOGO_ASPECT;
+    g.drawImage(await loadImage(PROMPTPAY_LOGO_URL), x + (QR - ppW) / 2, y + 18, ppW, ppH);
+    y += LOGO_ROW;
+
     const m = qrMatrix(input.payload);
     const quiet = 2;
     const cell = Math.floor(QR / (m.length + quiet * 2));
@@ -93,9 +124,23 @@ export async function payCard(input: CardInput): Promise<Blob> {
     const oy = y + (QR - side) / 2;
     g.fillStyle = '#000000';
     m.forEach((row, r) => row.forEach((dark, c) => { if (dark) g.fillRect(ox + c * cell, oy + r * cell, cell, cell); }));
+    // The Thai QR icon goes in the middle, on white; the code's error correction covers it.
+    const { plate, logo } = logoBox(m.length);
+    g.fillStyle = '#ffffff';
+    g.fillRect(ox + plate.x * cell, oy + plate.y * cell, plate.w * cell, plate.h * cell);
+    g.drawImage(await loadImage(THAI_QR_ICON_URL), ox + logo.x * cell, oy + logo.y * cell, logo.w * cell, logo.h * cell);
+    y += QR;
+
+    if (input.number) {
+      g.fillStyle = THAI_QR_NAVY;
+      fit(input.number, 34, 800, QR - 40);
+      g.fillText(input.number, W / 2, y + 6);
+    }
+    y += NUMBER_ROW;
     g.fillStyle = '#1b1712';
   }
-  y += QR + 24;
+  if (!input.payload) y += QR;
+  y += 24;
 
   if (input.note) {
     fit(input.note, 24, 500, W - PAD * 2);

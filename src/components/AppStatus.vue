@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { CloudOff, CloudUpload, Download, HardDrive, RefreshCw, TriangleAlert, Check } from '@lucide/vue';
 import type { App } from '../store/boot';
 import { install, installPrompt, online } from '../pwa';
+import { VERSION_TEXT } from '../version';
 
 const props = defineProps<{ app: App }>();
 defineEmits<{ explain: [text: string] }>();
@@ -30,7 +31,7 @@ const view = computed(() => {
     <button v-if="installPrompt" type="button" class="btn install" aria-label="Install app" @click="install">
       <Download :size="15" aria-hidden="true" /><span>Install</span>
     </button>
-    <button type="button" class="pill" :class="view.tone" :title="view.hint" :aria-label="`${view.text}. ${view.hint}`" @click="$emit('explain', view.hint)">
+    <button type="button" class="pill" :class="view.tone" :title="view.hint" :aria-label="`${view.text}. ${view.hint}`" @click="$emit('explain', `${view.hint} (JugBaht ${VERSION_TEXT})`)">
       <component :is="view.icon" :size="13" aria-hidden="true" /><span :class="{ routine: view.tone !== 'pill--orange' }">{{ view.text }}</span>
     </button>
   </div>
