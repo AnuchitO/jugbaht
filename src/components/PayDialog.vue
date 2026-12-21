@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { Check, ImagePlus, Lock, Pencil, QrCode, Send, Smartphone } from '@lucide/vue';
+import { computed, nextTick, ref } from 'vue';
+import { Check, ImagePlus, Lock, Pencil, QrCode, Send, Smartphone, X } from '@lucide/vue';
 import { formatPhone, promptPayPayload } from '../domain/promptpay';
 import { formatBaht } from '../domain/money';
 import { payCard, sendCard, shrinkImage } from '../pay/card';
@@ -55,20 +55,34 @@ const code = computed(() => (payload.value ? qrPath(qrMatrix(payload.value)) : u
 /** The Thai QR icon in the middle of the code, in module units. */
 const badge = computed(() => (code.value ? logoBox(code.value.size) : undefined));
 
-/** Changing the PromptPay number right under the code, without leaving it. */
+/**
+ * Changing the PromptPay number right under the code, without leaving it. The number row turns
+ * into a field of the same height, so nothing else on the screen moves while you type.
+ */
 const changing = ref(false);
 const newPhone = ref('');
 const newShown = computed(() => formatPhone(newPhone.value));
-function startChange() {
-  newPhone.value = pay.value.phone;
+const numberField = ref<HTMLInputElement>();
+const numberButton = ref<HTMLButtonElement>();
+async function startChange() {
+  newPhone.value = formatPhone(pay.value.phone);
   error.value = '';
   changing.value = true;
+  await nextTick();
+  numberField.value?.focus();
+  numberField.value?.select();
+}
+async function stopChange() {
+  changing.value = false;
+  await nextTick();
+  numberButton.value?.focus();
 }
 function saveNumber() {
+  if (!newShown.value) return;
   error.value = props.store.setPay(newPhone.value, '');
   if (error.value) return;
   phone.value = pay.value.phone;
-  changing.value = false;
+  stopChange();
 }
 
 const note = computed(() => (ownPicture.value ? 'Scan with your bank app' : one.value && inCode.value ? 'PromptPay · scan with any bank app' : 'PromptPay · type the amount in your bank app'));
@@ -148,18 +162,15 @@ async function send(d?: Debt) {
           </template>
         </svg>
         <figcaption>
-          <form v-if="changing" class="renumber" @submit.prevent="saveNumber">
-            <label>
-              <span>PromptPay phone number</span>
-              <input v-model="newPhone" class="field" inputmode="tel" enterkeyhint="done" autocomplete="off" placeholder="081 234 5678" data-first />
-            </label>
-            <small v-if="newShown" class="ok"><Check :size="14" :stroke-width="3" aria-hidden="true" />{{ newShown }}</small>
-            <div class="row">
-              <button type="button" class="btn" @click="changing = false; error = ''">Cancel</button>
-              <button type="submit" class="btn btn--pop" :disabled="!newShown">Save</button>
-            </div>
+          <form v-if="changing" class="renumber" @submit.prevent="saveNumber" @keydown.esc.stop.prevent="stopChange">
+            <input
+              ref="numberField" v-model="newPhone" class="field" :class="{ bad: newPhone.trim() && !newShown }"
+              inputmode="tel" enterkeyhint="done" autocomplete="off" placeholder="081 234 5678" aria-label="PromptPay phone number"
+            />
+            <button type="submit" class="icon save" :disabled="!newShown" aria-label="Use this number"><Check :size="18" :stroke-width="3" aria-hidden="true" /></button>
+            <button type="button" class="icon" aria-label="Keep the old number" @click="stopChange"><X :size="18" aria-hidden="true" /></button>
           </form>
-          <button v-else type="button" class="number" :aria-label="`PromptPay ${formatPhone(pay.phone)}. Change the number`" @click="startChange">
+          <button v-else ref="numberButton" type="button" class="number" :aria-label="`PromptPay ${formatPhone(pay.phone)}. Change the number`" @click="startChange">
             <span>PromptPay</span><strong>{{ formatPhone(pay.phone) }}</strong><Pencil :size="14" aria-hidden="true" />
           </button>
         </figcaption>
@@ -221,11 +232,13 @@ async function send(d?: Debt) {
 .number span { font-size: 12px; font-weight: 700; }
 .number strong { font-size: 19px; font-weight: 800; letter-spacing: .03em; font-variant-numeric: tabular-nums; }
 .number:hover, .number:focus-visible { background: #eef3f8; }
-.renumber { display: flex; flex-direction: column; gap: 6px; color: var(--ink); }
-.renumber span { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
-.renumber .field { width: 100%; min-height: 48px; font-size: 18px; font-weight: 700; }
-.row { display: flex; gap: 8px; }
-.row .btn { flex: 1; }
+.number, .renumber { height: 44px; }
+.renumber { display: flex; align-items: center; gap: 6px; color: var(--ink); }
+.renumber .field { flex: 1; min-width: 0; height: 44px; min-height: 0; padding: 0 10px; font-size: 18px; font-weight: 800; letter-spacing: .03em; font-variant-numeric: tabular-nums; }
+.renumber .field.bad { border-color: var(--orange, #d9480f); }
+.icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 1.5px solid var(--line-strong); border-radius: 10px; background: var(--field); color: inherit; cursor: pointer; }
+.icon.save { border-color: var(--good); background: color-mix(in srgb, var(--good) 18%, var(--field)); }
+.icon:disabled { opacity: .4; cursor: default; }
 .qr { display: block; width: min(100%, 300px); aspect-ratio: 1; margin: 0 auto; object-fit: contain; border-radius: 10px; background: #fff; }
 .center { text-align: center; }
 .switch { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 13px; font-weight: 700; cursor: pointer; }
