@@ -133,8 +133,8 @@ export async function payCard(input: CardInput): Promise<Blob> {
 
     if (input.number) {
       g.fillStyle = THAI_QR_NAVY;
-      fit(`PromptPay  ${input.number}`, 32, 800, QR - 40);
-      g.fillText(`PromptPay  ${input.number}`, W / 2, y + 6);
+      fit(input.number, 34, 800, QR - 40);
+      g.fillText(input.number, W / 2, y + 6);
     }
     y += NUMBER_ROW;
     g.fillStyle = '#1b1712';

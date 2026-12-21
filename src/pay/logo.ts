@@ -16,8 +16,25 @@ export const THAI_QR_NAVY = '#00427A';
 /** "THAI QR PAYMENT" in white on navy, 913 x 376. */
 export const THAI_QR_HEADER_URL = url(crop(thaiQrSvg, '0 0 913 376'));
 export const THAI_QR_HEADER_ASPECT = 913 / 376;
-/** The Thai QR icon alone, square, for the middle of the code. */
-export const THAI_QR_ICON_URL = url(crop(thaiQrSvg, '77 32 300 300'));
+/**
+ * The Thai QR icon alone, for the middle of the code: square, rounded, the mark centred with the
+ * same space on every side. The mark spans x 75-371, y 75-302 in the logo; its "THAI QR PAYMENT"
+ * lettering (paths starting at x 390 and beyond) is left out.
+ */
+const ICON_SIZE = 368;
+const ICON_X = (75 + 371) / 2 - ICON_SIZE / 2;
+const ICON_Y = (75 + 302) / 2 - ICON_SIZE / 2;
+function iconOnly(svg: string): string {
+  const shapes = (svg.match(/<path\b[^>]*\/>/g) ?? []).filter((path) => {
+    const x = Number(/\bd="M\s*(-?[\d.]+)/.exec(path)?.[1] ?? 0);
+    return x < 390;
+  });
+  const box = `x="${ICON_X}" y="${ICON_Y}" width="${ICON_SIZE}" height="${ICON_SIZE}"`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${ICON_X} ${ICON_Y} ${ICON_SIZE} ${ICON_SIZE}">`
+    + `<defs><clipPath id="round"><rect ${box} rx="64"/></clipPath></defs>`
+    + `<g clip-path="url(#round)"><rect ${box} fill="${THAI_QR_NAVY}"/>${shapes.join('')}</g></svg>`;
+}
+export const THAI_QR_ICON_URL = url(iconOnly(thaiQrSvg));
 /** "พร้อมเพย์ PromptPay", 180 x 50. */
 export const PROMPTPAY_LOGO_URL = url(promptPaySvg);
 export const PROMPTPAY_LOGO_ASPECT = 180 / 50;

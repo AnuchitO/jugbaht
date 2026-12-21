@@ -69,7 +69,9 @@ async function startChange() {
   error.value = '';
   changing.value = true;
   await nextTick();
-  numberField.value?.focus();
+  // The field sits in the band at the top of the card, above the phone's keyboard, so the page
+  // does not have to slide up to show it.
+  numberField.value?.focus({ preventScroll: true });
   numberField.value?.select();
 }
 async function stopChange() {
@@ -151,7 +153,17 @@ async function send(d?: Debt) {
       <p class="amount">{{ formatBaht(one.amount) }}</p>
       <img v-if="ownPicture" :src="pay.image" alt="Your QR picture" class="qr" />
       <figure v-else-if="code" class="thaiqr">
-        <div class="band"><img :src="THAI_QR_HEADER_URL" alt="Thai QR Payment" /></div>
+        <div class="band">
+          <form v-if="changing" class="renumber" @submit.prevent="saveNumber" @keydown.esc.stop.prevent="stopChange">
+            <input
+              ref="numberField" v-model="newPhone" class="field" :class="{ bad: newPhone.trim() && !newShown }"
+              inputmode="tel" enterkeyhint="done" autocomplete="off" placeholder="081 234 5678" aria-label="New PromptPay phone number"
+            />
+            <button type="submit" class="icon save" :disabled="!newShown" aria-label="Use this number"><Check :size="18" :stroke-width="3" aria-hidden="true" /></button>
+            <button type="button" class="icon" aria-label="Keep the old number" @click="stopChange"><X :size="18" aria-hidden="true" /></button>
+          </form>
+          <img v-else :src="THAI_QR_HEADER_URL" alt="Thai QR Payment" />
+        </div>
         <img :src="PROMPTPAY_LOGO_URL" alt="PromptPay" class="pp" />
         <svg class="code" :viewBox="`-2 -2 ${code.size + 4} ${code.size + 4}`" role="img" :aria-label="`PromptPay QR to ${formatPhone(pay.phone)}${inCode ? ` for ${formatBaht(one.amount)}` : ''}`" shape-rendering="crispEdges">
           <rect x="-2" y="-2" :width="code.size + 4" :height="code.size + 4" fill="#fff" />
@@ -162,16 +174,10 @@ async function send(d?: Debt) {
           </template>
         </svg>
         <figcaption>
-          <form v-if="changing" class="renumber" @submit.prevent="saveNumber" @keydown.esc.stop.prevent="stopChange">
-            <input
-              ref="numberField" v-model="newPhone" class="field" :class="{ bad: newPhone.trim() && !newShown }"
-              inputmode="tel" enterkeyhint="done" autocomplete="off" placeholder="081 234 5678" aria-label="PromptPay phone number"
-            />
-            <button type="submit" class="icon save" :disabled="!newShown" aria-label="Use this number"><Check :size="18" :stroke-width="3" aria-hidden="true" /></button>
-            <button type="button" class="icon" aria-label="Keep the old number" @click="stopChange"><X :size="18" aria-hidden="true" /></button>
-          </form>
+          <!-- While you type, this row shows the number as it will be; the code changes when you save. -->
+          <p v-if="changing" class="number pending" aria-live="polite"><strong>{{ newShown || formatPhone(pay.phone) }}</strong></p>
           <button v-else ref="numberButton" type="button" class="number" :aria-label="`PromptPay ${formatPhone(pay.phone)}. Change the number`" @click="startChange">
-            <span>PromptPay</span><strong>{{ formatPhone(pay.phone) }}</strong><Pencil :size="14" aria-hidden="true" />
+            <strong>{{ formatPhone(pay.phone) }}</strong><Pencil :size="14" aria-hidden="true" />
           </button>
         </figcaption>
       </figure>
@@ -223,21 +229,21 @@ async function send(d?: Debt) {
 .private { display: flex; align-items: center; justify-content: center; gap: 5px; margin: 0; font-size: 11.5px; color: var(--muted); }
 .amount { margin: 0; text-align: center; font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .thaiqr { flex: none; width: min(100%, 300px); margin: 0 auto; overflow: hidden; border: 1px solid #d5dbe3; border-radius: 12px; background: #fff; color: #00427A; }
-.band { display: flex; justify-content: center; background: #00427A; }
+.band { display: flex; align-items: center; justify-content: center; height: 46px; background: #00427A; }
 .band img { display: block; height: 46px; }
 .pp { display: block; height: 34px; margin: 12px auto 0; }
 .code { display: block; width: 100%; aspect-ratio: 1; }
 .thaiqr figcaption { padding: 0 12px 12px; }
 .number { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
-.number span { font-size: 12px; font-weight: 700; }
 .number strong { font-size: 19px; font-weight: 800; letter-spacing: .03em; font-variant-numeric: tabular-nums; }
 .number:hover, .number:focus-visible { background: #eef3f8; }
-.number, .renumber { height: 44px; }
-.renumber { display: flex; align-items: center; gap: 6px; color: var(--ink); }
-.renumber .field { flex: 1; min-width: 0; height: 44px; min-height: 0; padding: 0 10px; font-size: 18px; font-weight: 800; letter-spacing: .03em; font-variant-numeric: tabular-nums; }
-.renumber .field.bad { border-color: var(--orange, #d9480f); }
-.icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 1.5px solid var(--line-strong); border-radius: 10px; background: var(--field); color: inherit; cursor: pointer; }
-.icon.save { border-color: var(--good); background: color-mix(in srgb, var(--good) 18%, var(--field)); }
+.number { height: 44px; margin: 0; }
+.number.pending { opacity: .55; cursor: default; }
+.renumber { display: flex; align-items: center; gap: 5px; width: 100%; height: 46px; padding: 0 5px; color: var(--ink); }
+.renumber .field { flex: 1; min-width: 0; height: 36px; min-height: 0; padding: 0 10px; border-color: #fff; background: #fff; color: #00427A; font-size: 18px; font-weight: 800; letter-spacing: .03em; font-variant-numeric: tabular-nums; }
+.renumber .field.bad { border-color: #ffb37a; box-shadow: inset 0 0 0 1px #ffb37a; }
+.icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 1.5px solid #fff; border-radius: 8px; background: transparent; color: #fff; cursor: pointer; }
+.icon.save { background: #fff; color: #00427A; }
 .icon:disabled { opacity: .4; cursor: default; }
 .qr { display: block; width: min(100%, 300px); aspect-ratio: 1; margin: 0 auto; object-fit: contain; border-radius: 10px; background: #fff; }
 .center { text-align: center; }
